@@ -7,6 +7,7 @@ from backend.app.core.dependencies import CurrentSession, CurrentUser
 from backend.app.dto.models import Result, GraphView, Page, SnapshotRequest, Identifier, BuildId
 from backend.app.dto.graph_questions import GraphAnswer, GraphQuestionRequest
 from backend.app.exceptions.handlers import ApiError
+from backend.app.repositories.workspace_recovery import ACTIVE_JOBS, snapshot_reference
 from backend.app.services import graphs as service
 from backend.app.services import entity_explorer as entities
 from backend.app.services import graph_questions as questions
@@ -15,7 +16,31 @@ from backend.app.services.graph_exports import graphml_response
 from backend.app.services.graphml_import import MAX_GRAPHML_BYTES, read_graphml, summarize
 from backend.app.services.workflow import current_build_ontology, execute, operation, require
 
-router = APIRouter(prefix="/sessions/{session_id}/graphs", tags=["graphs"])
+from backend.app.services.audit_capture import AuditRoute
+
+router = APIRouter(route_class=AuditRoute, prefix="/sessions/{session_id}/graphs", tags=["graphs"])
+
+
+@router.get("/readiness", response_model=Result[dict])
+def readiness(session: CurrentSession):
+    with operation(session):
+        job = session.job or {}
+        if job.get("status") in ACTIVE_JOBS:
+            return {"data": {"source": None}}
+        unsuccessful = job.get("status") in {"failed", "blocked", "cancelled", "interrupted"}
+        if (session.ctx.is_done(15) and session.ctx.graph is not None
+                and (session.ctx.graph_report or {}).get("ok") is True):
+            return {"data": {"source": "memory", "previous": unsuccessful,
+                             "nodes": session.ctx.graph.number_of_nodes(), "edges": session.ctx.graph.number_of_edges()}}
+        snapshot = snapshot_reference(session.ctx.snapshot) or session.recovered_snapshot
+        if snapshot:
+            try:
+                manifest = service.verify_snapshot(session, snapshot["ontology_id"], snapshot["build_id"])
+                if manifest["validation"]["ok"] is True:
+                    return {"data": {"source": "snapshot", "nodes": manifest["nodes"], "edges": manifest["edges"]}}
+            except (ApiError, KeyError, TypeError):
+                pass
+        return {"data": {"source": None}}
 
 
 @router.get("/entities", response_model=Result[dict])
@@ -51,7 +76,7 @@ def question_suggestions(session: CurrentSession, ontology_id: Identifier | None
 
 @router.get("/questions/provider", response_model=Result[dict])
 def question_provider(session: CurrentSession):
-    return {"data": questions.availability()}
+    return {"data": questions.availability(session.id)}
 
 
 @router.post("/questions", response_model=Result[GraphAnswer])
@@ -62,30 +87,14 @@ def ask_graph(body: GraphQuestionRequest, session: CurrentSession):
         with operation(session):
             graph = service.select_graph(session, body.ontology_id, body.build_id)
             schema = questions.graph_schema(session, graph, include_properties=body.ontology_id is None)
-        # Preserve the default Groq transport and scope Ollama to this feature.
-        name = questions.provider()
-        notice = None
-        complete = questions.ollama_provider.complete if name == "ollama" else questions.model_completion
-        def rule_plan():
-            return questions.plan_question(body, schema, lambda *_: questions.rules(body, schema))
-        if name == "rules":
-            plan = rule_plan()
-        else:
-            try:
-                plan = questions.plan_question(body, schema, complete)
-            except ApiError as error:
-                if name != "ollama" or error.status < 500:
-                    raise
-                name = "rules"
-                notice = error.message + " Using predefined graph questions."
-                plan = rule_plan()
+        plan, name, model, notice, complete = questions.choose_plan(body, schema, session.id)
         with operation(session):
             if body.ontology_id is None and session.ctx.graph is not graph:
                 raise ApiError(409, "graph_changed", "The workspace graph changed. Ask your question again.")
             result = questions.execute(graph, plan, schema)
-        if name != "rules" and plan.operation not in {"path", "insights"}:
+        if complete and plan.operation not in {"path", "insights"}:
             result = questions.explain(result, complete)
-        return {"data": {**result, "provider": name, "notice": notice}}
+        return {"data": {**result, "provider": name, "model": model, "notice": notice}}
     finally:
         questions.SLOTS.release()
 

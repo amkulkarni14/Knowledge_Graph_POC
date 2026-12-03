@@ -402,12 +402,6 @@
     .sidebar {
       width: 76px;
     }
-    .sidebar .nav-group,
-    .sidebar .nav-text,
-    .sidebar .brand-name,
-    .sidebar .nav-check {
-      display: none;
-    }
     .shell-main {
       margin-left: 76px;
       width: calc(100% - 76px);
@@ -545,6 +539,7 @@
   .sidebar {
     display: flex;
     flex-direction: column;
+    overflow: hidden;
     background: var(--color-white);
     color: var(--text-primary);
     width: 252px;
@@ -556,10 +551,34 @@
     width: 68px;
     padding-inline: 9px;
   }
+  .sidebar-header {
+    flex: 0 0 auto;
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin: 0 0 12px;
+  }
+  .sidebar.collapsed .sidebar-header {
+    justify-content: center;
+  }
+  .sidebar-toggle {
+    flex: 0 0 auto;
+    color: var(--icon);
+  }
+  .sidebar-toggle:hover {
+    background: var(--surface-hover);
+  }
+  .sidebar-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   .brand {
     min-height: 48px;
+    min-width: 0;
     gap: 10px;
-    margin: 0 5px 18px;
+    margin: 0;
     font-size: 14px;
     letter-spacing: -0.25px;
   }
@@ -574,7 +593,7 @@
   }
   .brand-name {
     line-height: 1.15;
-    white-space: nowrap;
+    white-space: normal;
   }
   .sidebar-nav {
     flex: 1;
@@ -666,10 +685,6 @@
   }
   .connection-dot.disconnected {
     background: var(--status-error-text);
-  }
-  .sidebar.collapsed .brand {
-    justify-content: center;
-    margin-inline: 0;
   }
   .sidebar.collapsed .sidebar-footer .connection-row {
     justify-content: center;
@@ -968,13 +983,6 @@
   .MuiTablePagination-root {
     border-top: 1px solid var(--divider);
   }
-  .sidebar-collapse {
-    width: 100%;
-    border: 0;
-    text-align: left;
-    background: transparent;
-    cursor: pointer;
-  }
   .sidebar .stage-icon {
     display: none;
   }
@@ -1024,25 +1032,15 @@
     }
   }
   @media (max-width: 700px) {
-    .sidebar {
-      width: 68px;
-      padding-inline: 9px;
-    }
-    .sidebar .nav-group,
-    .sidebar .nav-text,
-    .sidebar .brand-name,
-    .sidebar .nav-status,
-    .sidebar .footer-label {
-      display: none;
+    .sidebar:not(.collapsed) {
+      width: min(220px, 100vw);
+      z-index: 30;
+      box-shadow: var(--shadow-md, 4px 0 16px rgb(15 23 42 / 12%));
     }
     .shell-main,
     .shell-main.wide {
       margin-left: 68px;
       width: calc(100% - 68px);
-    }
-    .sidebar .nav-link {
-      justify-content: center;
-      padding-inline: 8px;
     }
     .page-heading {
       align-items: flex-start;

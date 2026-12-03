@@ -7,7 +7,9 @@ from backend.app.dto.models import Result, Page, Table
 from backend.app.exceptions.handlers import ApiError
 from backend.app.services.workflow import execute, operation, require, storage
 
-router = APIRouter(prefix="/sessions/{session_id}/metadata", tags=["metadata"])
+from backend.app.services.audit_capture import AuditRoute
+
+router = APIRouter(route_class=AuditRoute, prefix="/sessions/{session_id}/metadata", tags=["metadata"])
 
 
 @router.post("/extract", response_model=Result[SchemaCatalog])

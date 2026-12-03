@@ -12,9 +12,10 @@ from backend.app.core.security import RevokedTokens
 from backend.app.exceptions.handlers import (
     ApiError, api_error_handler, validation_handler, http_handler, unexpected_handler)
 from backend.app.repositories.sessions import SessionRepository
+from backend.app.repositories import audit as audit_store
 from backend.app.repositories.graph_versions import recover_interrupted
 from backend.app.services.builds import BuildRunner
-from backend.app.api import auth, sessions, sources, metadata, ontology, builds, graphs, graph_versions, insights, library
+from backend.app.api import auth, sessions, sources, metadata, ontology, builds, graphs, graph_versions, insights, library, audit
 
 
 def create_app(config: ApiSettings | None = None):
@@ -22,6 +23,12 @@ def create_app(config: ApiSettings | None = None):
 
     @asynccontextmanager
     async def lifespan(app):
+        try:
+            await asyncio.to_thread(audit_store.initialize, config.storage_root)
+        except Exception:
+            audit_store.logger.warning("Audit initialization failed")
+        await asyncio.to_thread(audit_store.record, config.storage_root,
+                                category="system", event_type="system.started", message="Backend started.")
         async def reap():
             while True:
                 await asyncio.to_thread(recover_interrupted)
@@ -38,6 +45,8 @@ def create_app(config: ApiSettings | None = None):
                 pass
             await asyncio.to_thread(app.state.builds.close)
             await asyncio.to_thread(app.state.sessions.close)
+            await asyncio.to_thread(audit_store.record, config.storage_root,
+                                    category="system", event_type="system.stopped", message="Backend shut down.")
 
     app = FastAPI(title="Knowledge Graph Platform API", version="1.0.0", lifespan=lifespan,
                   description="Use one worker for active workflow sessions. Saved workspaces support explicit recovery. Sign in at /api/v1/login "
@@ -62,7 +71,7 @@ def create_app(config: ApiSettings | None = None):
     # /login is the only public route besides /health; everything else requires a valid token.
     app.include_router(auth.router, prefix="/api/v1")
     for router in (sessions.router, sources.router, sources.manifest_router, metadata.router, ontology.router, builds.router,
-                   graphs.router, graph_versions.router, insights.router, library.router):
+                   graphs.router, graph_versions.router, insights.router, library.router, audit.router):
         app.include_router(router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
     return app
 

@@ -1,16 +1,19 @@
 from fastapi import APIRouter, Request, Response, Query
+from sqlite3 import Error as SQLiteError
 from uuid import UUID
 from backend.app.services.workflow_policy import active_stages
 from kg_pipeline.core.s01_scope import run as scope_run
 from backend.app.core.dependencies import CurrentSession, CurrentUser
-from backend.app.dto.models import Result, SessionCreate, SessionView, ScopeRequest, Page, StageAdvice, StageAdviceRequest
+from backend.app.dto.models import Result, SessionCreate, SessionView, ScopeRequest, Page, StageAdvice, StageAdviceRequest, WorkspaceDashboard
 from backend.app.services.workflow import execute, operation, require_enabled
 
 from backend.app.exceptions.handlers import ApiError
 from backend.app.services import stage_advice
 from backend.app.repositories.library import list_domains
 
-router = APIRouter(tags=["sessions"])
+from backend.app.services.audit_capture import AuditRoute
+
+router = APIRouter(route_class=AuditRoute, tags=["sessions"])
 
 
 @router.get("/stages", response_model=Result[list[dict]])
@@ -32,6 +35,33 @@ def list_sessions(request: Request, user: CurrentUser):
 @router.get("/workspaces", response_model=Result[list[SessionView]])
 def durable_workspaces(request: Request, user: CurrentUser):
     return {"data": request.app.state.sessions.durable_owned(user.username)}
+
+
+@router.get("/workspaces/dashboard", response_model=Result[WorkspaceDashboard])
+def workspace_dashboard(request: Request, user: CurrentUser):
+    from backend.app.repositories import graph_versions, library
+
+    workspaces = request.app.state.sessions.dashboard_workspaces(user.username)
+    allowed = {str(item["id"]) for item in workspaces}
+    try:
+        ontologies = {(item["workspace_id"], item["ontology_id"])
+                      for item in library.list_ontologies(request.app.state.config.storage_root, user.username)
+                      if item["workspace_id"] in allowed}
+        for item in workspaces:
+            ontology = (item.get("summary") or {}).get("ontology")
+            if ontology and ontology.get("id"):
+                ontologies.add((str(item["id"]), ontology["id"]))
+        ontology_count = len(ontologies)
+    except (ValueError, OSError, SQLiteError):
+        ontology_count = None
+    try:
+        with graph_versions.registry() as db:
+            published = sum(bool(item["current_build_id"]) for item in graph_versions.list_projects(db, user.username))
+    except ApiError:
+        published = None
+    return {"data": {"workspaces": workspaces, "total_workspaces": len(workspaces),
+                     "graphs_built": sum(bool(item["graph_source"]) for item in workspaces),
+                     "ontologies_created": ontology_count, "published_graphs": published}}
 
 
 @router.post("/workspaces/{session_id}/reopen", response_model=Result[SessionView])

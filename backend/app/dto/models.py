@@ -59,6 +59,8 @@ class WorkspaceSummary(BaseModel):
     source_name: str | None = None
     source_files: int = 0
     tables: int | None = None
+    columns: int | None = None
+    foreign_keys: int | None = None
     table_types: dict[str, int] = Field(default_factory=dict)
     nodes: int | None = None
     edges: int | None = None
@@ -82,6 +84,18 @@ class SessionView(BaseModel):
     snapshot: dict[str, str] | None = None
     published_build: dict[str, str] | None = None
     build_configuration: "BuildRequest | None" = None
+
+
+class WorkspaceDirectoryItem(SessionView):
+    graph_source: Literal["memory", "snapshot"] | None = None
+
+
+class WorkspaceDashboard(BaseModel):
+    workspaces: list[WorkspaceDirectoryItem]
+    total_workspaces: int
+    graphs_built: int
+    ontologies_created: int | None
+    published_graphs: int | None
 
 
 class ScopeRequest(StrictModel):
@@ -120,6 +134,7 @@ class SavedOntology(BaseModel):
     ontology_id: str
     name: str
     versions: list[SavedOntologyVersion]
+    updated_at: str | None = None
 
 
 class PostgresRequest(StrictModel):
@@ -195,6 +210,22 @@ class OntologyRequest(StrictModel):
 
 class SaveDraftRequest(StrictModel):
     name: Text
+    ontology: ApiOntology | None = None
+    expected_revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")] | None = None
+
+
+class CanvasPoint(StrictModel):
+    x: float = Field(ge=-1000000, le=1000000)
+    y: float = Field(ge=-1000000, le=1000000)
+
+
+class OntologyLayout(StrictModel):
+    positions: dict[Text, CanvasPoint] = Field(default_factory=dict, max_length=500)
+
+
+class DesignerState(OntologyLayout):
+    ontology: Ontology
+    revision: str
 
 
 class ClassRequest(StrictModel):

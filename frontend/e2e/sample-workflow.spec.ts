@@ -29,6 +29,7 @@ test("CSV workflow through explicit review, approval, build, snapshots, and expl
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.getByLabel("Workspace name").fill(workspaceName);
   await page.getByRole("button", { name: "Create workspace" }).click();
+  await page.getByRole("link", { name: "Start Workflow" }).click();
   await expect(
     page.getByRole("heading", { name: "Data Sources" }),
   ).toBeVisible();
@@ -67,9 +68,9 @@ test("CSV workflow through explicit review, approval, build, snapshots, and expl
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await signIn(page);
-  const workspaceRow = page.locator(".report-row").filter({ hasText: workspaceName });
-  await expect(workspaceRow.getByText("6% complete", { exact: true })).toBeVisible();
-  await workspaceRow.getByRole("button", { name: "Open workspace" }).click();
+  const workspaceRow = page.getByRole("link").filter({ hasText: workspaceName });
+  await expect(workspaceRow.getByRole("progressbar")).toBeVisible();
+  await workspaceRow.click();
   await page.getByRole("link", { name: "Goal & Scope", exact: true }).click();
   await page.getByRole("combobox", { name: "Saved domain" }).click();
   await page.getByRole("option", { name: domainName }).click();
@@ -133,6 +134,13 @@ test("CSV workflow through explicit review, approval, build, snapshots, and expl
   await expect(
     page.getByRole("link", { name: "Go to Storage & Snapshots" }),
   ).toBeVisible({ timeout: 60000 });
+  const sidebar = page.getByRole("complementary", { name: "Main navigation" });
+  const footer = page.getByRole("navigation", { name: "Workflow navigation" });
+  await expect(footer.getByRole("link", { name: "Explore Knowledge Graph" })).toHaveAttribute("href", "/explorer");
+  await expect(footer.getByRole("button", { name: "Continue to Data Extraction" })).toHaveCount(0);
+  const locationBeforeToggle = page.url();
+  await sidebar.getByRole("button", { name: "Expand Graph Build Manager stages" }).click();
+  expect(page.url()).toBe(locationBeforeToggle);
   for (const title of [
     "Data Extraction",
     "Data Quality",
@@ -141,6 +149,7 @@ test("CSV workflow through explicit review, approval, build, snapshots, and expl
     "Graph Validation",
   ]) {
     await page.getByRole("link", { name: title, exact: true }).click();
+    await expect(sidebar.getByRole("link", { name: title, exact: true })).toHaveAttribute("aria-current", "page");
     await expect(
       page.getByRole("heading", { name: "Stage results", exact: true }),
     ).toBeVisible();
@@ -253,21 +262,15 @@ test("CSV workflow through explicit review, approval, build, snapshots, and expl
     .analyze();
   expect(accessibility.violations).toEqual([]);
   expect(errors).toEqual([]);
+  await page.getByRole("link", { name: "Workspace Overview", exact: true }).click();
+  const savedOntology = page.locator("details").filter({ hasText: `Knowledge Graph (${workspaceName})` });
+  await savedOntology.locator("summary").click();
+  await expect(savedOntology.getByText(/Version 1/)).toBeVisible();
+  await expect(savedOntology.getByText(/Working draft/)).toBeVisible();
   await page
     .getByRole("button", { name: "Reset workspace", exact: true })
     .click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
-  const ontologyTitle = page.getByText(`Knowledge Graph (${workspaceName})`, {
-    exact: true,
-  });
-  const savedOntology = page.locator("details").filter({ has: ontologyTitle });
-  await ontologyTitle.click();
-  await expect(
-    savedOntology.getByText("Version 1", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    savedOntology.getByText("Working draft", { exact: true }),
-  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Create workspace" }),
   ).toBeVisible();
@@ -279,6 +282,7 @@ test("stage help follows the current workflow stage and offers a checklist", asy
   await signIn(page);
   await page.getByLabel("Workspace name").fill("Stage help verification");
   await page.getByRole("button", { name: "Create workspace" }).click();
+  await page.getByRole("link", { name: "Start Workflow" }).click();
   await page.getByRole("button", { name: "AI stage help" }).click();
   const help = page.getByRole("dialog", { name: "AI stage help" });
   await expect(help.getByText("Data Sources", { exact: true })).toBeVisible();

@@ -1,6 +1,6 @@
 ﻿import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Alert, Button, TextField } from "@mui/material";
+import { Alert, Button, MenuItem, TextField } from "@mui/material";
 import { create } from "zustand";
 import { api, get, sessionPath } from "../../api/client";
 import { DataTable, Feedback } from "../../shared/ui/WorkspaceUi";
@@ -8,7 +8,8 @@ import type { GraphSelection, Schema } from "../../types/common.types";
 import { Bars } from "./InsightsCharts";
 
 type Answer = Schema<"GraphAnswer">;
-type Question = { question: string; previous_question?: string };
+type Mode = NonNullable<Schema<"GraphQuestionRequest">["mode"]>;
+type Question = { question: string; previous_question?: string; mode?: Mode };
 const emptyHistory: Question[] = [];
 const useQuestionHistory = create<{
   entries: Record<string, Question[]>;
@@ -31,6 +32,7 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
   showGraph: (graph: Schema<"GraphView">) => void;
 }) {
   const [question, setQuestion] = useState("");
+  const [mode, setMode] = useState<Mode>("auto");
   const [open, setOpen] = useState(false);
   const history = useQuestionHistory((state) => state.entries[scope] ?? emptyHistory);
   const remember = useQuestionHistory((state) => state.remember);
@@ -43,7 +45,8 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
   });
   const availability = useQuery({
     queryKey: ["workspace", id, "graph-question-provider"],
-    queryFn: ({ signal }) => get<{provider: string; ready: boolean; message: string | null; fallback: boolean}>(
+    queryFn: ({ signal }) => get<{provider: string; ready: boolean; message: string | null; fallback: boolean;
+      model?: string; local?: boolean}>(
       sessionPath(id, "/graphs/questions/provider"), undefined, signal,
     ),
     enabled: enabled && open,
@@ -53,7 +56,7 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
   const request = useMutation({
     mutationFn: async (body: Question) => {
       const response = await api.post<{data: Answer}>(
-        sessionPath(id, "/graphs/questions"), { ...selection, ...body }, { timeout: 85000 },
+        sessionPath(id, "/graphs/questions"), { ...selection, ...body }, { timeout: 150000 },
       );
       return response.data.data;
     },
@@ -73,8 +76,9 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
           {availability.data && (
             <p className="muted">
               Provider: {availability.data.provider}.
+              {availability.data.model && ` Model: ${availability.data.model}.`}
               {availability.data.message && (" " + availability.data.message)}
-              {!availability.data.ready && availability.data.fallback && " Predefined questions are available."}
+              {!availability.data.ready && availability.data.fallback && " A configured fallback is available."}
             </p>
           )}
           <form className="form-stack" onSubmit={(event) => {
@@ -82,8 +86,18 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
             if (question.trim() && !request.isPending) request.mutate({
               question: question.trim(),
               previous_question: history[0]?.question,
+              ...(availability.data?.provider === "enterprise_llm" ? { mode } : {}),
             });
           }}>
+            {availability.data?.provider === "enterprise_llm" && (
+              <TextField select size="small" label="Model mode" value={mode}
+                onChange={(event) => setMode(event.target.value as Mode)}>
+                <MenuItem value="auto">Auto</MenuItem>
+                <MenuItem value="standard">Standard</MenuItem>
+                <MenuItem value="reasoning">Advanced Reasoning</MenuItem>
+                {availability.data.local && <MenuItem value="local">Local Ollama</MenuItem>}
+              </TextField>
+            )}
             <TextField label="Ask a business question" value={question}
               onChange={(event) => setQuestion(event.target.value)} multiline minRows={2}
               slotProps={{ htmlInput: { maxLength: 600 } }} />
@@ -101,7 +115,7 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
           {answer && (
             <div className="form-stack" aria-live="polite">
               <h2>Query insights</h2>
-              <p className="muted">Answered by {answer.provider ?? "groq"}.</p>
+              <p className="muted">Answered by {answer.provider ?? "groq"}{answer.model ? ` (${answer.model})` : ""}.</p>
               {answer.notice && <Alert severity="info">{answer.notice}</Alert>}
               {answer.plan.operation === "clarify" ? <Alert severity="info">{answer.explanation}</Alert> : <>
                 <p>{answer.explanation}</p>
@@ -128,6 +142,7 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
             <ul>{history.map((item) => <li key={item.question}>
               <Button size="small" disabled={request.isPending} onClick={() => {
                 setQuestion(item.question);
+                setMode(item.mode ?? "auto");
                 request.mutate(item);
               }}>Rerun {item.question}</Button>
             </li>)}</ul>

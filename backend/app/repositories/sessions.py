@@ -53,11 +53,14 @@ class Session:
             ctx = self.ctx
             ontology = ctx.build_ontology or ctx.hybrid_draft or self.editor
             draft = ctx.manual_ontology
+            tables = ctx.catalog.tables.values() if ctx.catalog is not None else None
             self.summary = {
                 "source_type": ctx.source_info.get("mode"),
                 "source_name": ctx.source_info.get("name"),
-                "source_files": len(ctx.source_info.get("files", [])),
-                "tables": len(ctx.catalog.tables) if ctx.catalog is not None else None,
+                "source_files": ctx.source_info.get("file_count", len(ctx.source_info.get("files", []))),
+                "tables": len(tables) if tables is not None else None,
+                "columns": sum(len(table.columns) for table in tables) if tables is not None else None,
+                "foreign_keys": sum(len(table.foreign_keys) for table in tables) if tables is not None else None,
                 "table_types": dict(Counter(row["type"] for row in ctx.table_analysis)),
                 "nodes": ctx.graph.number_of_nodes() if ctx.graph is not None else None,
                 "edges": ctx.graph.number_of_edges() if ctx.graph is not None else None,
@@ -153,10 +156,39 @@ class SessionRepository:
                     "id": sid, "name": name, "updated_at": updated, "active": False,
                     "completed_stages": [], "historical_stages": payload.get("completed", []),
                     "summary": payload.get("summary", {}), "source_version": payload.get("source_version", 0),
+                    "snapshot": payload.get("snapshot"),
                     "reconnect_required": bool(payload.get("source")), "expires_in_seconds": 0,
                     "job": payload.get("job"), "recovery_issues": [] if state == "saved" else [state],
                 })
             return results
+
+    def dashboard_workspaces(self, owner):
+        views = self.durable_owned(owner)
+        with self._lock:
+            active_sessions = {str(session.id): session for session in self._sessions.values() if session.owner == owner}
+        root = self.settings.storage_root.resolve()
+        for item in views:
+            item["graph_source"] = None
+            path = root / str(item["id"])
+            if path.resolve() != path:
+                continue
+            active = active_sessions.get(str(item["id"]))
+            if active and active.lock.acquire(blocking=False):
+                try:
+                    job = (active.job or {}).get("status")
+                    if (job not in recovery.ACTIVE_JOBS | {"failed", "blocked", "interrupted", "cancelled"}
+                            and active.ctx.is_done(15) and active.ctx.graph is not None
+                            and (active.ctx.graph_report or {}).get("ok") is True):
+                        item["graph_source"] = "memory"
+                        continue
+                finally:
+                    active.lock.release()
+            # Read the saved manifest and checksums without reopening a workspace or loading the graph.
+            if item.get("snapshot") or (path / "graphs").is_dir():
+                probe = Session(UUID(str(item["id"])), item["name"], path, owner=owner)
+                if recovery.verified_snapshot(probe, item.get("snapshot")):
+                    item["graph_source"] = "snapshot"
+        return views
 
     def reopen(self, sid: UUID, owner: str):
         with self._lock:

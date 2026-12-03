@@ -26,3 +26,18 @@ Both endpoints are available under `/sessions/{id}/graphs` and under `/graph-pro
 | GET | `/entity-neighborhood` | Retrieve an entity by its graph `node_id`, its incoming and outgoing counts, and the bounded graph reached in `hops` (0–3). Zero hops returns the entity for inspection. |
 
 IDs follow the graph builder’s case-sensitive key format and preserve leading zeros. Enter composite key parts in mapping order, separated by `|`. Traversal returns at most 100 nodes and 300 relationships. The response indicates truncation and reports whole-version totals separately. Graphs created before versioned ontology context was captured still resolve stored entity IDs and may return an empty ontology context.
+# Audit Log API
+
+Audit endpoints require authentication. Workspace activity belongs to the recorded workspace owner, including after deletion. Published graph activity also requires current project access. Shared system events contain operational milestones.
+
+| Method | Relative path | Purpose |
+|---|---|---|
+| GET | `/audit/events` | Filter, sort, and paginate audit events |
+| GET | `/audit/events/{event_id}` | Read one authorized event |
+| GET | `/audit/summary` | Count events and active runs within the selected filters |
+| GET | `/audit/build-runs` | List recorded build runs and outcomes |
+| GET | `/audit/options` | List filter choices for the authenticated account |
+| GET | `/audit/export/{format_name}` | Export the first 2,000 matching events as CSV or JSON |
+
+Use `build_run_id` with `sort=oldest` for a run's chronological events. Date boundaries require a time zone. The backend initializes the append-only `audit_event` table and indexes in the existing SQLite workspace library. Startup imports recorded, allowlisted build events still present in saved checkpoints and preserves their timestamps. Earlier overwritten runs and unstructured workflow logs are outside this import, and client-only exports have no authoritative server event.
+

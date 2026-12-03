@@ -15,13 +15,17 @@ it.each([
   ["ollama", true, "ollama", null],
   ["rules", true, "rules", null],
   ["ollama", false, "rules", "Cannot reach Ollama. Using predefined graph questions."],
+  ["enterprise_llm", true, "enterprise_llm", null],
 ] as const)("shows the configured %s provider and the actual %s result", async (provider, ready, actual, notice) => {
   const suggestion = "How many Account entities are there?";
   vi.mocked(get).mockImplementation(async (path) => path.endsWith("/provider")
-    ? { provider, ready, fallback: provider === "ollama", message: ready ? null : "Cannot reach Ollama." }
+    ? { provider, ready, fallback: provider === "ollama",
+        model: provider === "enterprise_llm" ? "qwen3.8-27b" : undefined,
+        message: ready ? null : "Cannot reach Ollama." }
     : [suggestion]);
   vi.mocked(api.post).mockResolvedValue({
     data: { data: { provider: actual, notice, count: 1, plan: { operation: "count_entities" },
+      model: actual === "enterprise_llm" ? "qwen3.8-27b" : undefined,
       explanation: "1 matching entity.", explanation_source: "calculated", rows: [{ entity: "Account:1" }],
       graph: { nodes: [{ id: "Account:1", properties: { label: "Account" } }], edges: [] }, followups: [] } },
   });
@@ -35,6 +39,12 @@ it.each([
   expect(await screen.findByText(new RegExp("Provider: " + provider))).toBeVisible();
   fireEvent.click(await screen.findByRole("button", { name: suggestion }));
   fireEvent.click(screen.getByRole("button", { name: "Ask graph" }));
-  expect(await screen.findByText("Answered by " + actual + ".")).toBeVisible();
+  if (provider === "enterprise_llm") {
+    expect(screen.getByRole("combobox", { name: "Model mode" })).toBeVisible();
+    expect(await screen.findByText("Answered by enterprise_llm (qwen3.8-27b).")).toBeVisible();
+    expect(api.post).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ mode: "auto" }), expect.anything());
+  } else {
+    expect(await screen.findByText("Answered by " + actual + ".")).toBeVisible();
+  }
   if (notice) expect(screen.getByText(notice)).toBeVisible();
 });

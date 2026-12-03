@@ -1,5 +1,7 @@
 from hashlib import sha256
 from copy import copy
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from fastapi import APIRouter, Query
 from pydantic import ValidationError
 from kg_pipeline.core.ontology_models import Ontology
@@ -11,7 +13,7 @@ from kg_pipeline.ontology_compiler import s09_ontology_repository as versions
 from backend.app.core.dependencies import CurrentSession
 from backend.app.dto.models import (Result, Page, DraftRequest, OntologyRequest, ClassRequest,
     AttributesRequest, RenameRequest, RelationshipRequest, AIRequest, ReviewRequest,
-    ApprovalRequest, ActorRequest, RejectRequest, Identifier, SaveDraftRequest)
+    ApprovalRequest, ActorRequest, RejectRequest, Identifier, SaveDraftRequest, DesignerState, OntologyLayout)
 from backend.app.exceptions.handlers import ApiError
 from backend.app.services import ontology as service
 from backend.app.repositories.library import save_working_draft
@@ -19,7 +21,9 @@ from backend.app.services.workflow import (execute, operation, require, storage,
                                            same_ontology_model)
 from backend.app.services.workflow_policy import VALIDATION_ONLY
 
-router = APIRouter(prefix="/sessions/{session_id}/ontology", tags=["ontology"])
+from backend.app.services.audit_capture import AuditRoute
+
+router = APIRouter(route_class=AuditRoute, prefix="/sessions/{session_id}/ontology", tags=["ontology"])
 
 
 @router.post("/draft", response_model=Result[dict])
@@ -42,6 +46,59 @@ def get_draft(session: CurrentSession):
         return {"data": service.editor(session)}
 
 
+def draft_revision(onto):
+    return sha256(onto.model_dump_json().encode("utf-8")).hexdigest()
+
+
+def layout_path(session, onto):
+    directory = session.root / "ontology_layout"
+    if directory.resolve().parent != session.root.resolve():
+        raise ApiError(422, "layout_path_invalid", "The ontology layout path is invalid")
+    return directory / f"{onto.ontology_id}.json"
+
+
+@router.get("/designer", response_model=Result[DesignerState])
+def designer(session: CurrentSession):
+    with operation(session):
+        onto = service.editor(session)
+        path = layout_path(session, onto)
+        positions = {}
+        try:
+            if path.resolve().parent == path.parent.resolve():
+                positions = OntologyLayout.model_validate_json(path.read_text(encoding="utf-8")).positions
+        except (OSError, ValueError):
+            pass
+        positions = {item.name: positions[item.name] for item in onto.classes if item.name in positions}
+        return {"data": {"ontology": onto, "revision": draft_revision(onto), "positions": positions}}
+
+
+@router.post("/designer/check", response_model=Result[Ontology])
+def check_designer_model(body: OntologyRequest, session: CurrentSession):
+    with operation(session):
+        if body.ontology.ontology_id != service.editor(session).ontology_id:
+            raise ApiError(422, "ontology_identity_changed", "The ontology ID cannot change in the designer.")
+        service.check_mappings(session, body.ontology)
+        return {"data": body.ontology}
+
+
+@router.put("/designer/layout", response_model=Result[OntologyLayout])
+def save_layout(body: OntologyLayout, session: CurrentSession):
+    with operation(session):
+        onto = service.editor(session)
+        if set(body.positions) - {item.name for item in onto.classes}:
+            raise ApiError(409, "layout_stale", "Save or reload the ontology before saving its layout")
+        target = layout_path(session, onto)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+            temp = Path(stream.name)
+        try:
+            temp.write_text(body.model_dump_json(), encoding="utf-8")
+            temp.replace(target)
+        finally:
+            temp.unlink(missing_ok=True)
+        return {"data": body}
+
+
 @router.put("/draft", response_model=Result[Ontology])
 def replace_draft(body: OntologyRequest, session: CurrentSession):
     with operation(session):
@@ -62,6 +119,12 @@ def save(session: CurrentSession, body: SaveDraftRequest | None = None):
     with operation(session):
         onto = service.editor(session)
         if body is not None:
+            if body.ontology is not None:
+                if body.expected_revision != draft_revision(onto):
+                    raise ApiError(409, "ontology_draft_changed", "The ontology changed. Reload the draft before saving.")
+                if body.ontology.ontology_id != onto.ontology_id:
+                    raise ApiError(422, "ontology_identity_changed", "The ontology ID cannot change in the designer.")
+                onto = Ontology.model_validate(body.ontology.model_dump())
             onto = onto.model_copy(update={"name": body.name})
         saved_draft = session.saved_draft
         if (saved_draft is not None and session.ctx.is_done(5)

@@ -5,12 +5,14 @@ test("a deleted or expired server session clears client state and allows a fresh
   request,
 }) => {
   await signIn(page);
+  await page.getByLabel("Workspace name").fill("Disposable session");
   const response = page.waitForResponse(
     (r) =>
       r.url().endsWith("/api/v1/sessions") && r.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Create workspace" }).click();
   const { data } = await (await response).json();
+  await page.getByRole("link", { name: "Start Workflow" }).click();
   await expect(
     page.getByRole("heading", { name: "Data Sources" }),
   ).toBeVisible();
@@ -38,7 +40,9 @@ test("a deleted or expired server session clears client state and allows a fresh
   await expect(
     page.getByRole("button", { name: "Create workspace" }),
   ).toBeVisible();
+  await page.getByLabel("Workspace name").fill("Replacement session");
   await page.getByRole("button", { name: "Create workspace" }).click();
+  await page.getByRole("link", { name: "Start Workflow" }).click();
   await expect(
     page.getByRole("heading", { name: "Data Sources" }),
   ).toBeVisible();

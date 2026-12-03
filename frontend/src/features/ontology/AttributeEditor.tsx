@@ -1,248 +1,56 @@
-import { useState } from "react";
-import {
-  Button,
-  Checkbox,
-  FormControlLabel,
-  MenuItem,
-  TextField,
-} from "@mui/material";
-import { ontologyApi } from "../../api/workflowApi";
-import { useAction } from "../../shared/hooks/useWorkspace";
-import { Feedback } from "../../shared/ui/WorkspaceUi";
+import { Button, Checkbox, FormControlLabel, MenuItem, TextField } from "@mui/material";
 import type { Schema } from "../../types/common.types";
-type Attribute = Schema<"ApiAttribute">;
-export function AttributeEditor({
-  className,
-  initial,
-  columns,
-}: {
-  className: string;
-  initial: Attribute[];
-  columns: string[];
+
+export type Attribute = Schema<"ApiAttribute">;
+const types: Attribute["data_type"][] = ["string", "integer", "float", "decimal", "boolean", "date", "datetime", "json"];
+
+export function AttributeEditor({ items, columns, identifiers = [], onChange }: {
+  items: Attribute[]; columns: string[]; identifiers?: string[]; onChange: (items: Attribute[]) => void;
 }) {
-  const [items, setItems] = useState<Attribute[]>(initial);
-  const [name, setName] = useState("");
-  const [column, setColumn] = useState("");
-  const [type, setType] = useState<Attribute["data_type"]>("string");
-  const [required, setRequired] = useState(false);
-  const [pii, setPii] = useState(false);
-  const [normalize, setNormalize] = useState("");
-  const [description, setDescription] = useState("");
-  const action = useAction((id) =>
-    ontologyApi.attributes(id, className, { attributes: items }),
-  );
   function edit(index: number, patch: Partial<Attribute>) {
-    setItems((v) =>
-      v.map((item, i) => (i === index ? { ...item, ...patch } : item)),
-    );
+    onChange(items.map((item, i) => i === index ? { ...item, ...patch } : item));
   }
-  return (
+  return <details>
+    <summary>Properties ({items.length})</summary>
     <div className="form-stack">
-      <h3>Attribute definitions</h3>
-      {items.map((a, i) => (
-        <div className="panel" key={i}>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <TextField
-              label={`Attribute ${i + 1} name`}
-              value={a.name}
-              onChange={(e) => edit(i, { name: e.target.value })}
-            />
-            <TextField
-              label={`Attribute ${i + 1} source column`}
-              select
-              value={a.source_column ?? ""}
-              onChange={(e) =>
-                edit(i, { source_column: e.target.value || null })
-              }
-            >
-              <MenuItem value="">Unmapped</MenuItem>
-              {columns.map((c) => (
-                <MenuItem value={c} key={c}>
-                  {c}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              label={`Attribute ${i + 1} type`}
-              select
-              value={a.data_type}
-              onChange={(e) =>
-                edit(i, { data_type: e.target.value as Attribute["data_type"] })
-              }
-            >
-              {[
-                "string",
-                "integer",
-                "float",
-                "decimal",
-                "boolean",
-                "date",
-                "datetime",
-                "json",
-              ].map((t) => (
-                <MenuItem key={t} value={t}>
-                  {t}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              label={`Attribute ${i + 1} normalization`}
-              select
-              value={a.normalize ?? ""}
-              onChange={(e) =>
-                edit(i, {
-                  normalize: (e.target.value || null) as Attribute["normalize"],
-                })
-              }
-            >
-              {["", "trim", "lower", "upper", "title"].map((t) => (
-                <MenuItem key={t} value={t}>
-                  {t || "None"}
-                </MenuItem>
-              ))}
-            </TextField>
-          </div>
-          <div className="toolbar">
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={a.required ?? false}
-                  onChange={(e) => edit(i, { required: e.target.checked })}
-                />
-              }
-              label="Required"
-            />
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={a.pii ?? false}
-                  onChange={(e) => edit(i, { pii: e.target.checked })}
-                />
-              }
-              label="PII"
-            />
-            <Button
-              color="error"
-              onClick={() => setItems((v) => v.filter((_, n) => n !== i))}
-            >
-              Remove attribute {a.name}
-            </Button>
-          </div>
+    <div className="ontology-property-list max-h-72 overflow-auto">
+      {items.map((item, i) => <details key={i} className="border-b border-slate-200 py-2">
+        <summary className="cursor-pointer">{item.name || "New property"} · {item.data_type}
+          {identifiers.includes(item.source_column ?? "") ? " · Identifier" : ""}
+        </summary>
+        <div className="form-stack mt-2">
+          <TextField size="small" label={`Property ${i + 1} name`} value={item.name}
+            onChange={(e) => edit(i, { name: e.target.value })} />
+          <TextField size="small" select label="Source column" value={item.source_column ?? ""}
+            onChange={(e) => edit(i, { source_column: e.target.value || null })}>
+            <MenuItem value="">Unmapped</MenuItem>
+            {[...new Set([...columns, ...(item.source_column ? [item.source_column] : [])])].map((column) =>
+              <MenuItem key={column} value={column}>{column}</MenuItem>)}
+          </TextField>
+          <TextField size="small" select label="Data type" value={item.data_type}
+            onChange={(e) => edit(i, { data_type: e.target.value as Attribute["data_type"] })}>
+            {types.map((type) => <MenuItem key={type} value={type}>{type}</MenuItem>)}
+          </TextField>
+          <TextField size="small" select label="Normalization" value={item.normalize ?? ""}
+            onChange={(e) => edit(i, { normalize: (e.target.value || null) as Attribute["normalize"] })}>
+            {["", "trim", "lower", "upper", "title"].map((mode) => <MenuItem key={mode} value={mode}>{mode || "None"}</MenuItem>)}
+          </TextField>
+          <TextField size="small" label="Property description" value={item.description ?? ""}
+            onChange={(e) => edit(i, { description: e.target.value })} />
+          <FormControlLabel label="Required" control={<Checkbox size="small" checked={!!item.required}
+            onChange={(e) => edit(i, { required: e.target.checked })} />} />
+          <FormControlLabel label="Sensitive (PII)" control={<Checkbox size="small" checked={!!item.pii}
+            onChange={(e) => edit(i, { pii: e.target.checked })} />} />
+          <Button color="error" onClick={() => onChange(items.filter((_, index) => index !== i))}>Remove property</Button>
         </div>
-      ))}
-      <h3>Add an attribute</h3>
-      <TextField
-        label="New attribute name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        helperText="snake_case"
-      />
-      <TextField
-        label="New attribute source column"
-        select
-        value={column}
-        onChange={(e) => setColumn(e.target.value)}
-      >
-        <MenuItem value="">Unmapped</MenuItem>
-        {columns.map((c) => (
-          <MenuItem key={c} value={c}>
-            {c}
-          </MenuItem>
-        ))}
-      </TextField>
-      <TextField
-        label="New attribute data type"
-        select
-        value={type}
-        onChange={(e) => setType(e.target.value as Attribute["data_type"])}
-      >
-        {[
-          "string",
-          "integer",
-          "float",
-          "decimal",
-          "boolean",
-          "date",
-          "datetime",
-          "json",
-        ].map((t) => (
-          <MenuItem key={t} value={t}>
-            {t}
-          </MenuItem>
-        ))}
-      </TextField>
-      <TextField
-        label="New attribute normalization"
-        select
-        value={normalize}
-        onChange={(e) => setNormalize(e.target.value)}
-      >
-        {["", "trim", "lower", "upper", "title"].map((t) => (
-          <MenuItem key={t} value={t}>
-            {t || "None"}
-          </MenuItem>
-        ))}
-      </TextField>
-      <TextField
-        label="New attribute description"
-        value={description}
-        onChange={(e) => setDescription(e.target.value)}
-      />
-      <div className="toolbar">
-        <FormControlLabel
-          control={
-            <Checkbox
-              checked={required}
-              onChange={(e) => setRequired(e.target.checked)}
-            />
-          }
-          label="Required"
-        />
-        <FormControlLabel
-          control={
-            <Checkbox
-              checked={pii}
-              onChange={(e) => setPii(e.target.checked)}
-            />
-          }
-          label="PII"
-        />
-      </div>
-      <Button
-        disabled={
-          !/^[a-z][a-z0-9_]{0,62}$/.test(name) ||
-          items.some((i) => i.name === name)
-        }
-        onClick={() => {
-          setItems((v) => [
-            ...v,
-            {
-              name,
-              data_type: type,
-              required,
-              pii,
-              normalize: (normalize || null) as Attribute["normalize"],
-              source_column: column || null,
-              description,
-              origin: "manual",
-            },
-          ]);
-          setName("");
-        }}
-      >
-        Add attribute to list
-      </Button>
-      <Button
-        variant="outlined"
-        disabled={
-          action.isPending ||
-          items.some((a) => !/^[a-z][a-z0-9_]{0,62}$/.test(a.name))
-        }
-        onClick={() => action.mutate()}
-      >
-        Save attribute definitions
-      </Button>
-      <Feedback pending={action.isPending} error={action.error} />
+      </details>)}
     </div>
-  );
+    <Button onClick={() => {
+      let n = items.length + 1;
+      while (items.some((item) => item.name === `property_${n}`)) n++;
+      onChange([...items, { name: `property_${n}`, data_type: "string", origin: "manual",
+        required: false, pii: false, description: "" }]);
+    }}>Add property</Button>
+    </div>
+  </details>;
 }

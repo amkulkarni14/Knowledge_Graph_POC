@@ -12,7 +12,9 @@ from backend.app.services.workflow import execute, operation
 from backend.app.services import provider_sources, source_connections as connectors
 
 manifest_router = APIRouter(tags=["sources"])
-router = APIRouter(prefix="/sessions/{session_id}/sources", tags=["sources"])
+from backend.app.services.audit_capture import AuditRoute
+
+router = APIRouter(route_class=AuditRoute, prefix="/sessions/{session_id}/sources", tags=["sources"])
 
 
 @router.post("/postgres", response_model=Result[dict])

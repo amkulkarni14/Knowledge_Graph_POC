@@ -1,6 +1,9 @@
 import { get, send, sessionPath } from "./client";
 import type { Schema, Stage, Page } from "../types/common.types";
+export type WorkspaceDirectoryItem = Schema<"WorkspaceDirectoryItem">;
+export type WorkspaceDashboard = Schema<"WorkspaceDashboard">;
 export const sessionsApi = {
+  dashboard: (signal?: AbortSignal) => get<WorkspaceDashboard>("/workspaces/dashboard", undefined, signal),
   create: (body: Schema<"SessionCreate">) =>
     send<Schema<"SessionView">>("POST", "/sessions", body),
   list: (signal?: AbortSignal) => get<Schema<"SessionView">[]>("/sessions", undefined, signal),

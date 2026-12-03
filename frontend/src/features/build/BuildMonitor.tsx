@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Button,
-  CircularProgress, LinearProgress, MenuItem, TextField,
+  CircularProgress, LinearProgress,
 } from "@mui/material";
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, Circle, MinusCircle } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -101,45 +101,6 @@ function StageDetails({ id, step, busy, persistence, workspace, children }: {
   </>;
 }
 
-function ExecutionEvents({ job, title }: { job?: Job | null; title: (stage: number) => string }) {
-  const events = job?.events ?? [];
-  const [severity, setSeverity] = useState("");
-  const [stage, setStage] = useState("");
-  const [search, setSearch] = useState("");
-  const stages = [...new Set(events.flatMap((event) => event.stage === null ? [] : [event.stage]))];
-  const filtered = events.filter((event) => (!severity || event.severity === severity) &&
-    (!stage || String(event.stage) === stage) && event.message.toLowerCase().includes(search.trim().toLowerCase()));
-  return <Accordion variant="outlined" disableGutters sx={accordion}>
-    <AccordionSummary expandIcon={<ChevronDown size={17} />} aria-controls="build-events-content" id="build-events-heading">
-      <strong>Execution events</strong><span className="muted ml-2">({events.length})</span>
-    </AccordionSummary>
-    <AccordionDetails>
-      <div className="toolbar mb-3">
-        <TextField size="small" select label="Event severity" value={severity} onChange={(e) => setSeverity(e.target.value)}>
-          <MenuItem value="">All severities</MenuItem>
-          {["info", "success", "warning", "error"].map((value) => <MenuItem key={value} value={value}>{value.toUpperCase()}</MenuItem>)}
-        </TextField>
-        <TextField size="small" select label="Event stage" value={stages.some((number) => String(number) === stage) ? stage : ""}
-          onChange={(e) => setStage(e.target.value)}>
-          <MenuItem value="">All stages</MenuItem>
-          {stages.map((number) => <MenuItem key={number} value={String(number)}>{title(number)}</MenuItem>)}
-        </TextField>
-        <TextField size="small" label="Search execution messages" value={search} onChange={(e) => setSearch(e.target.value)} />
-      </div>
-      <div className="max-h-64 overflow-auto" aria-label="Timestamped execution events">
-        {filtered.length ? <ol className="divide-y">
-          {filtered.map(({ time, stage, severity, message }, index) => <li key={`${time}-${index}`} className="flex flex-wrap gap-2 py-2">
-            <time dateTime={time} className="muted">{timestamp(time)}</time>
-            <strong>{severity.toUpperCase()}</strong>
-            <span>{stage === null ? "Build" : title(stage)}</span>
-            <span>{message}</span>
-          </li>)}
-        </ol> : <p className="muted">{events.length ? "No matching events." : "No execution events recorded."}</p>}
-      </div>
-    </AccordionDetails>
-  </Accordion>;
-}
-
 export function BuildMonitor({ id, pipeline, job, busy, workspace, selected, error, configuration, children }: {
   id: string;
   pipeline: BuildPipeline;
@@ -218,8 +179,14 @@ export function BuildMonitor({ id, pipeline, job, busy, workspace, selected, err
         })}
       </div>
     </Panel>
-    <ExecutionEvents key={job?.id ?? "none"} job={job} title={title} />
+    <div className="flex justify-end">
+      <Button component={Link} variant="outlined" to={`/audit-log?${new URLSearchParams({
+        category: "pipeline", workspace_id: id, ...(job?.id ? { build_run_id: job.id, sort: "oldest" } : {}),
+      })}`}>View Execution Logs →</Button>
+    </div>
     {showCompletion && <Panel title="Build completion">
+      {graphReady && workspace?.completed_stages.includes(15) &&
+        <Alert severity="success">Knowledge graph built successfully. You can now explore your graph or inspect individual pipeline stages from the sidebar.</Alert>}
       <Report value={{
         nodes: graph?.nodes ?? workspace?.summary?.nodes,
         relationships: graph?.edges ?? workspace?.summary?.edges,
@@ -231,11 +198,6 @@ export function BuildMonitor({ id, pipeline, job, busy, workspace, selected, err
           : graphReady ? "In workspace memory" : "Graph unavailable",
       }} />
       <div className="toolbar mt-3">
-        {graphReady && <Button component={Link} to="/explorer">Explore Knowledge Graph</Button>}
-        {!graphReady && published?.project_id && published.version_id && <Button component={Link}
-          to={`/published-graphs?view=explorer&${new URLSearchParams({ project: published.project_id, version: published.version_id })}`}>
-          Explore Knowledge Graph
-        </Button>}
         {workspace?.completed_stages.includes(14) && <Button component={Link} to="/business-insights">View Business Insights</Button>}
         {quality && workspace?.completed_stages.includes(quality.stage) && <Button component={Link}
           to={`/build/${quality.stage}`}>View Quality Report</Button>}

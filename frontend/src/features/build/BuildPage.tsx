@@ -212,8 +212,8 @@ function BuildPage() {
         title={stage === first ? stageNavigation[stage].title : stageName}
         description="Configure, execute, and monitor the knowledge graph construction pipeline."
         action={<div className="toolbar">
-          {stageParam && <Button variant="outlined" disabled={disabled || !can(stage) || !validBatch}
-            onClick={() => run.mutate()}>Run {stageName}</Button>}
+          <Button variant="outlined" disabled={disabled || !can(stage) || !validBatch}
+            onClick={() => run.mutate()}>Run {stageName}</Button>
           <Button variant="contained" disabled={disabled || !can(first) || !validBatch}
             onClick={() => setConfirm(true)}>Build Knowledge Graph</Button>
         </div>}

@@ -10,6 +10,7 @@ class GraphQuestionRequest(StrictModel):
     previous_question: str | None = Field(default=None, max_length=600)
     ontology_id: Identifier | None = None
     build_id: BuildId | None = None
+    mode: Literal["auto", "standard", "reasoning", "local"] = "auto"
 
 
 class GraphQueryPlan(StrictModel):
@@ -31,5 +32,6 @@ class GraphAnswer(StrictModel):
     graph: GraphView
     rows: list[dict]
     followups: list[str]
-    provider: Literal["groq", "ollama", "rules"] = "groq"
+    provider: Literal["groq", "ollama", "rules", "enterprise_llm"] = "groq"
+    model: str | None = None
     notice: str | None = None

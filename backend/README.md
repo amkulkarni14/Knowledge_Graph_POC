@@ -242,3 +242,44 @@ schema, ontology, validation, build, and quality facts read-only. For Path
 Analysis and Business Insights, supply existing path evidence and aggregate
 definitions with source references. Keep operations behind each stage's
 existing explicit controls.
+
+### Enterprise LLM for Ask Your Knowledge Graph
+
+Leave the current Ollama provider selected while the enterprise endpoint is unavailable.
+The enterprise transport uses the existing graph planner and deterministic graph execution.
+Only predefined schema questions from one explicitly approved synthetic workspace can reach
+the enterprise endpoint. Use a workspace and snapshots containing entirely synthetic data.
+The request contains the canonical question and sanitized schema labels and relationship
+types. Free text, conversation history, property names, graph records and query results stay
+on the backend. Enterprise answers use calculated evidence.
+
+After the provider restores service, verify the authenticated model list and a synthetic
+chat completion for each configured model. Confirm that both models accept
+`response_format: {"type":"json_object"}` and return a complete JSON object in
+`choices[0].message.content`. Use a synthetic prompt for all live compatibility probes.
+
+In the Git-ignored `docker/.env`, keep the existing key in `KG_GRAPH_AI_API_KEY`
+and set these values only after successful verification:
+
+```dotenv
+KG_GRAPH_AI_ENABLED=true
+KG_GRAPH_AI_PROVIDER=enterprise_llm
+KG_GRAPH_AI_BASE_URL=https://d11vafur9zqlp9.cloudfront.net/v1
+KG_GRAPH_AI_MODEL=qwen3.8-27b
+KG_GRAPH_AI_REASONING_MODEL=qwen3.8-27b-think
+KG_GRAPH_AI_ENTERPRISE_VERIFIED=true
+KG_GRAPH_AI_SYNTHETIC_WORKSPACE_ID=
+KG_GRAPH_AI_FALLBACK_PROVIDER=ollama
+KG_GRAPH_AI_FALLBACK_MODEL=qwen2.5:7b
+KG_GRAPH_AI_FALLBACK_RULES=true
+```
+
+Set the synthetic workspace ID to its UUID. The optional timeout and retry variables are
+`KG_GRAPH_AI_TIMEOUT_SECONDS` (1–25 seconds per attempt, default 12) and
+`KG_GRAPH_AI_RETRIES` (0–2, default 1). Auto and Standard use the standard model.
+Advanced Reasoning uses the reasoning model. Local Ollama is available when configured.
+Fallback can be disabled with `KG_GRAPH_AI_FALLBACK_PROVIDER=none`; deterministic rules
+can also be selected directly with `rules`.
+
+Deploy the updated frontend and backend images with the existing Compose configuration
+after deployment approval. No database migration is needed.

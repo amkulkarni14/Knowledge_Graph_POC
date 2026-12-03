@@ -14,6 +14,7 @@ import { authApi } from "./api/authApi";
 import { LoginPage } from "./features/auth/LoginPage";
 import { Feedback } from "./shared/ui/WorkspaceUi";
 const Overview = lazy(() => import("./features/overview/OverviewPage"));
+const WorkspaceOverview = lazy(() => import("./features/overview/WorkspaceOverview"));
 const Domains = lazy(() => import("./features/projects/DomainsPage"));
 const Scope = lazy(() => import("./features/projects/ScopePage"));
 const Sources = lazy(() => import("./features/sources/SourcesPage"));
@@ -24,6 +25,7 @@ const Build = lazy(() => import("./features/build/BuildPage"));
 const Storage = lazy(() => import("./features/build/StoragePage"));
 const Explorer = lazy(() => import("./features/query/ExplorerPage"));
 const BusinessInsights = lazy(() => import("./features/query/BusinessInsightsPage"));
+const AuditLog = lazy(() => import("./features/audit/AuditLogPage"));
 const PublishedGraphs = lazy(
   () => import("./features/query/PublishedGraphsPage"),
 );
@@ -82,8 +84,10 @@ function Workspace() {
       <Suspense fallback={<Feedback pending />}>
         <Routes>
           <Route path="/" element={<Overview />} />
+          <Route path="/workspaces/:workspaceId/overview" element={<WorkspaceOverview />} />
           <Route path="/domains" element={<Domains />} />
           <Route path="/published-graphs" element={<PublishedGraphs />} />
+          <Route path="/audit-log" element={<AuditLog />} />
           <Route path="/business-insights" element={<BusinessInsights />} />
           {id && (
             <>

@@ -3,6 +3,7 @@ from itertools import islice
 from collections import Counter, deque
 import os
 import re
+from functools import partial
 from threading import BoundedSemaphore
 from time import monotonic
 
@@ -11,7 +12,7 @@ from pydantic import ValidationError
 from backend.app.dto.graph_questions import GraphQueryPlan
 from backend.app.exceptions.handlers import ApiError
 from backend.app.services import graphs
-from backend.app.services import ollama_provider
+from backend.app.services import enterprise_provider, ollama_provider
 from backend.app.services.graph_intelligence import model_completion
 
 MAX_NODES = 100_000
@@ -60,25 +61,96 @@ def followups(schema):
 
 def provider():
     name = os.getenv("KG_GRAPH_AI_PROVIDER", "groq").strip().lower() or "groq"
-    if name not in {"groq", "ollama", "rules"}:
-        raise ApiError(503, "graph_provider_invalid", "Set KG_GRAPH_AI_PROVIDER to groq, ollama, or rules.")
+    if name not in {"groq", "ollama", "rules", "enterprise_llm"}:
+        raise ApiError(503, "graph_provider_invalid", "Set KG_GRAPH_AI_PROVIDER to groq, ollama, rules, or enterprise_llm.")
     if os.getenv("KG_GRAPH_AI_ENABLED") != "true":
         raise ApiError(503, "graph_ai_unconfigured", "Enable KG_GRAPH_AI_ENABLED to ask graph questions.")
     return name
 
 
-def availability():
+def fallback_chain(name):
+    fallback = os.getenv("KG_GRAPH_AI_FALLBACK_PROVIDER", "").strip()
+    if name == "enterprise_llm":
+        if fallback not in {"", "none", "ollama", "rules"}:
+            raise ApiError(503, "graph_fallback_invalid", "Set the fallback provider to none, ollama, or rules.")
+        if fallback in {"ollama", "rules"}:
+            return [fallback] + (["rules"] if fallback == "ollama"
+                                 and os.getenv("KG_GRAPH_AI_FALLBACK_RULES") == "true" else [])
+    return ["rules"] if name == "ollama" else []
+
+
+def availability(workspace_id):
     name = os.getenv("KG_GRAPH_AI_PROVIDER", "groq").strip().lower() or "groq"
+    fallback = []
     try:
         provider()
+        fallback = fallback_chain(name)
         if name == "ollama":
-            ollama_provider.check()
+            model = ollama_provider.check()
+        elif name == "enterprise_llm":
+            enterprise_provider.authorized(workspace_id)
+            models = enterprise_provider.check()
+            if "standard" not in models or "reasoning" not in models:
+                raise ApiError(503, "enterprise_model_missing", "One or both configured enterprise model IDs are missing.")
+            return {"provider": name, "ready": True, "message": None, "fallback": bool(fallback),
+                    "model": models["standard"], "models": models, "local": "ollama" in fallback}
         elif name == "groq" and not (os.getenv("KG_GRAPH_AI_MODEL", "").strip() and os.getenv("GROQ_API_KEY", "").strip()):
             raise ApiError(503, "graph_ai_unconfigured", "Configure the Groq model and API key.")
+        else:
+            model = os.getenv("KG_GRAPH_AI_MODEL") if name == "groq" else None
     except ApiError as error:
         return {"provider": name, "ready": False, "message": error.message,
-                "fallback": name == "ollama" and os.getenv("KG_GRAPH_AI_ENABLED") == "true"}
-    return {"provider": name, "ready": True, "message": None, "fallback": name == "ollama"}
+                "fallback": bool(fallback), "local": "ollama" in fallback}
+    return {"provider": name, "ready": True, "message": None, "fallback": bool(fallback), "model": model}
+
+
+def choose_plan(body, schema, workspace_id):
+    primary = provider()
+    fallback = fallback_chain(primary)
+    choices = [primary, *fallback]
+    if body.mode == "local" and primary == "enterprise_llm":
+        if "ollama" not in fallback:
+            raise ApiError(422, "graph_local_disabled", "Local Ollama is not configured for this provider.")
+        choices = fallback
+    messages = []
+    for index, name in enumerate(choices):
+        model = os.getenv("KG_GRAPH_AI_MODEL") if name != "rules" else None
+        complete = model_completion
+        try:
+            if name == "enterprise_llm":
+                enterprise_provider.authorized(workspace_id)
+                # Only canonical schema questions leave the backend. Free text, history,
+                # property names, node IDs and execution results stay on the backend.
+                remote_schema = {**schema, "labels": dict.fromkeys(schema["labels"], [])}
+                canonical = next((item for item in followups(remote_schema)
+                                  if item.casefold() == body.question.strip().casefold()), None)
+                if canonical is None:
+                    raise ApiError(422, "enterprise_question_restricted", "Enterprise mode supports the predefined synthetic schema questions.")
+                model = enterprise_provider.model_for(body.mode)
+                demo = body.model_copy(update={"question": canonical, "previous_question": None})
+                plan = plan_question(demo, remote_schema, partial(enterprise_provider.complete, model=model))
+                if plan.operation != "clarify" and plan != GraphQueryPlan.model_validate(rules(demo, remote_schema)):
+                    raise ApiError(422, "enterprise_plan_intent_mismatch", "The enterprise plan did not match the requested operation.")
+                return plan, name, model, None, None
+            if name == "ollama":
+                if primary == "enterprise_llm":
+                    model = os.getenv("KG_GRAPH_AI_FALLBACK_MODEL", "").strip() or "qwen2.5:7b"
+                    complete = partial(ollama_provider.complete, model=model)
+                else:
+                    complete = ollama_provider.complete
+            if name == "rules":
+                plan = plan_question(body, schema, lambda *_: rules(body, schema))
+                label = "Using predefined graph questions."
+            else:
+                plan = plan_question(body, schema, complete)
+                label = "Using local Ollama." if name == "ollama" else ""
+            notice = " ".join([*messages, label]).strip() if messages else None
+            explain_with = complete if primary != "enterprise_llm" and name != "rules" else None
+            return plan, name, model, notice, explain_with
+        except ApiError as error:
+            if index == len(choices) - 1 or (error.status < 500 and error.code != "enterprise_question_restricted"):
+                raise
+            messages.append(error.message)
 
 
 PATH_QUESTION = re.compile(r'^find (?:a |the )?shortest path from "([^"\n]{1,180})" to "([^"\n]{1,180})"$', re.I)

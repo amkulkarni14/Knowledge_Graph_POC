@@ -1,15 +1,14 @@
 import { useWorkflowStages } from "../../shared/hooks/useWorkflowStages";
 import { appName } from "../../constants/branding";
-import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Alert } from "@mui/material";
 import {
   Network,
   LayoutDashboard,
   Compass,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Menu,
   Activity,
   RotateCcw,
   ChartNoAxesCombined,
@@ -20,6 +19,11 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
+  AlertCircle,
+  AlertTriangle,
+  Circle,
+  LoaderCircle,
   LogOut,
 } from "lucide-react";
 import { useSessionStore, useUiStore, useGraphStore } from "../store";
@@ -39,11 +43,15 @@ import { StageContinuation } from "./StageContinuation";
 import { StageHelp } from "./StageHelp";
 import { StageStepper } from "./StageStepper";
 import { publishedGraphViews } from "../../constants/publishedGraphViews";
+import { buildsApi } from "../../api/workflowApi";
+import type { BuildStep } from "../../types/common.types";
+import { workspacePath } from "../../features/overview/workspacePresentation";
 
 function titleForRoute(pathname: string) {
   if (pathname === "/") return "Home";
   if (pathname === "/domains") return "Domains";
   if (pathname === "/published-graphs") return "Published Graphs";
+  if (pathname === "/audit-log") return "Audit Log";
   if (pathname === "/explorer") return "Graph Explorer";
   if (pathname === "/business-insights") return "Business Insights";
   if (pathname.startsWith("/build")) {
@@ -71,9 +79,67 @@ export function AppShell({ children }: { children: ReactNode }) {
   const session = useSession();
   const client = useQueryClient();
   const location = useLocation();
+  const navigate = useNavigate();
   const graphView = new URLSearchParams(location.search).get("view");
   const workflow = useWorkflowStages();
   const currentStage = stageForPath(location.pathname);
+  const overview = location.pathname.endsWith("/overview") && location.pathname.startsWith("/workspaces/");
+  const workspacePage = id && (overview ? location.pathname === workspacePath(id) :
+    currentStage || location.pathname === "/explorer" || location.pathname === "/business-insights");
+  const workspaceName = workspacePage ? session.data?.name : undefined;
+  const buildMenuId = useId();
+  const [buildMenuOpen, setBuildMenuOpen] = useState(() => {
+    try { return window.localStorage.getItem("kg.build-menu-open") === "true"; }
+    catch { return false; }
+  });
+  const [collapsedOnRoute, setCollapsedOnRoute] = useState("");
+  const buildGroup = workflow.groups.find((group) => group.numbers.includes(10));
+  const childActive = !!currentStage && currentStage !== 10 && !!buildGroup?.numbers.includes(currentStage);
+  const showBuildChildren = buildMenuOpen || (childActive && collapsedOnRoute !== location.key);
+  const build = useQuery({
+    queryKey: ["workspace", id, "build", "status"],
+    queryFn: ({ signal }) => buildsApi.status(id!, signal),
+    enabled: false,
+  });
+  const steps = build.dataUpdatedAt > session.dataUpdatedAt
+    ? build.data?.steps
+    : session.data?.job?.steps as BuildStep[] | undefined;
+  function toggleBuildMenu() {
+    const next = !showBuildChildren;
+    setBuildMenuOpen(next);
+    setCollapsedOnRoute(next ? "" : location.key);
+    try { window.localStorage.setItem("kg.build-menu-open", String(next)); }
+    catch { /* Preference is optional. */ }
+  }
+  function stageLink(stage: number, nested = false) {
+    const item = stageNavigation[stage];
+    if (!item) return null;
+    const Icon = item.icon;
+    const done = session.data?.completed_stages ?? [];
+    const outcome = steps?.find((step) => step.stage === stage)?.status;
+    const complete = outcome ? outcome === "completed" : done.includes(stage);
+    const unavailable = !workflow.requires(stage).every((required) => done.includes(required));
+    const status = complete ? "Completed" : outcome === "running" ? "In progress"
+      : outcome === "failed" ? "Failed" : outcome === "interrupted" ? "Interrupted"
+        : outcome === "skipped" ? "Skipped" : unavailable ? "Unavailable" : "Pending";
+    return (
+      <NavLink to={stageRoutes[stage]} key={stage} className={`nav-link${nested && !collapsed ? " nav-sub-link" : ""}${stage === 10 ? " grow min-w-0" : ""}`}
+        title={nested ? `${item.title} · ${status}` : item.title} aria-label={item.title}
+        end={stage === 10}>
+        <Icon className="nav-icon" size={15} />
+        {!collapsed && <>
+          <span className="nav-text">{item.title}</span>
+          {complete ? <BadgeCheck className="nav-status" size={14} aria-label="Completed" />
+            : nested && <span className="ml-auto flex shrink-0" role="img" aria-label={status}>
+              {outcome === "running" ? <LoaderCircle size={13} className="animate-spin text-blue-700" />
+                : outcome === "failed" ? <AlertCircle size={13} className="text-red-700" />
+                  : outcome === "interrupted" ? <AlertTriangle size={13} className="text-amber-700" />
+                    : <Circle size={12} className="muted" />}
+            </span>}
+        </>}
+      </NavLink>
+    );
+  }
   const adviceStage = (currentStage && workflow.enabled(currentStage) ? currentStage : undefined) ??
     (location.pathname === "/explorer" ? graphView === "path" ? 18 : graphView === "metrics" ? 19 : 17 : undefined);
   const [reset, setReset] = useState(false);
@@ -104,13 +170,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           "Your session has expired. Create a new workspace to continue.",
         );
       useGraphStore.getState().reset();
+      if (overview) navigate("/", { replace: true });
     }
-  }, [session.error, id, client]);
+  }, [session.error, id, client, overview, navigate]);
   const stages = workflow.query;
   const events = useData(
     ["events"],
     (signal) => sessionsApi.events(id!, 0, signal),
-    activity,
+    activity && !!workspacePage,
   );
   const health = useQuery({
     queryKey: ["health"],
@@ -124,11 +191,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   async function close() {
     await remove.mutateAsync();
     void client.invalidateQueries({ queryKey: ["workspaces"] });
+    void client.invalidateQueries({ queryKey: ["workspace-dashboard"] });
     await client.cancelQueries({ queryKey: ["workspace", id] });
     client.removeQueries({ queryKey: ["workspace", id] });
     useSessionStore.getState().setSession(null);
     useGraphStore.getState().reset();
     setReset(false);
+    void navigate("/", { replace: true });
   }
   const docs = documentationUrl();
   return (
@@ -140,11 +209,19 @@ export function AppShell({ children }: { children: ReactNode }) {
         className={`sidebar ${collapsed ? "collapsed" : ""}`}
         aria-label="Main navigation"
       >
-        <div className="brand" title={appName}>
-          <Network size={27} />
-          {!collapsed && <span className="brand-name">{appName}</span>}
+        <div className="sidebar-header">
+          {!collapsed && <div className="brand" title={appName}>
+            <Network size={27} />
+            <span className="brand-name">{appName}</span>
+          </div>}
+          <button type="button" className="icon-button sidebar-toggle"
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed} aria-controls="sidebar-navigation" onClick={toggleSidebar}>
+            <Menu size={18} aria-hidden="true" />
+          </button>
         </div>
-        <nav className="sidebar-nav">
+        <nav id="sidebar-navigation" className="sidebar-nav">
           {!collapsed && <div className="nav-group">Workspace</div>}
           <NavLink to="/" end className="nav-link" title="Home" aria-label="Home">
             <LayoutDashboard size={16} />
@@ -154,6 +231,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Shapes size={16} />
             {!collapsed && <span className="nav-text">Domains</span>}
           </NavLink>
+          {id && <NavLink to={workspacePath(id)} className="nav-link" title="Workspace Overview" aria-label="Workspace Overview">
+            <Network size={16} />
+            {!collapsed && <span className="nav-text min-w-0">
+              <span className="block">Workspace Overview</span>
+              {session.data?.name && <small className="muted block truncate">{session.data.name}</small>}
+            </span>}
+          </NavLink>}
           {id && workflow.groups.map((group) => (
             <div key={group.title}>
               {!collapsed && (
@@ -167,29 +251,21 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </button>
               )}
               {(!collapsed && collapsedGroups.includes(group.title) ? [] : group.numbers)
-                .map((stage) => {
-                  const item = stageNavigation[stage];
-                  if (!item) return null;
-                  const Icon = item.icon;
-                  const complete = session.data?.completed_stages.includes(stage) ?? false;
-                  return (
-                    <NavLink
-                      to={stageRoutes[stage]}
-                      key={stage}
-                      className="nav-link"
-                      title={item.title}
-                      aria-label={item.title}
-                    >
-                      <Icon className="nav-icon" size={15} />
-                      {!collapsed && (
-                        <>
-                          <span className="nav-text">{item.title}</span>
-                          {complete && <BadgeCheck className="nav-status" size={14} aria-label="Completed" />}
-                        </>
-                      )}
-                    </NavLink>
-                  );
-                })}
+                .map((stage) => group !== buildGroup ? stageLink(stage) : stage === 10 && (
+                  <div key={stage}>
+                    <div className="flex min-w-0 items-center">
+                      {stageLink(stage)}
+                      <button type="button" className="nav-link shrink-0 !px-1"
+                        aria-label={`${showBuildChildren ? "Collapse" : "Expand"} Graph Build Manager stages`}
+                        aria-expanded={showBuildChildren} aria-controls={buildMenuId} onClick={toggleBuildMenu}>
+                        {showBuildChildren ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      </button>
+                    </div>
+                    <div id={buildMenuId} hidden={!showBuildChildren}>
+                      {group.numbers.filter((child) => child !== stage).map((child) => stageLink(child, true))}
+                    </div>
+                  </div>
+                ))}
             </div>
           ))}
           {!collapsed && (
@@ -243,6 +319,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
             );
           })}
+          {!collapsed && <div className="nav-group">Monitoring &amp; Audit</div>}
+          <NavLink to="/audit-log" className="nav-link" title="Audit Log" aria-label="Audit Log">
+            <ClipboardList size={16} />
+            {!collapsed && <span className="nav-text">Audit Log</span>}
+          </NavLink>
         </nav>
         {stages.error && <Feedback error={stages.error} />}
         <div className="sidebar-footer">
@@ -256,44 +337,38 @@ export function AppShell({ children }: { children: ReactNode }) {
               {!collapsed && <span className="nav-text">API documentation</span>}
             </a>
           )}
-          <button className="nav-link sidebar-collapse" onClick={toggleSidebar} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
-            {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-            {!collapsed && <span className="nav-text">Collapse sidebar</span>}
-          </button>
         </div>
       </aside>
       <div className={`shell-main ${collapsed ? "wide" : ""}`}>
         <header className="topbar">
           <div className="topbar-left">
-            <button
-              className="icon-button"
-              aria-label="Toggle navigation"
-              onClick={toggleSidebar}
-            >
-              {collapsed ? (
-                <PanelLeftOpen size={18} />
-              ) : (
-                <PanelLeftClose size={18} />
-              )}
-            </button>
             <div className="topbar-context" aria-label="Breadcrumb">
-              <span className="breadcrumb-muted">Workspace</span>
-              <span aria-hidden="true">/</span>
-              <strong>{titleForRoute(location.pathname)}</strong>
+              {overview ? <>
+                <Link to="/" className="breadcrumb-muted">Home</Link>
+                <span aria-hidden="true">/</span>
+                <span className="breadcrumb-muted">Workspaces</span>
+                <span aria-hidden="true">/</span>
+                <strong>{workspaceName ?? "Workspace Overview"}</strong>
+              </> : <>
+                {workspaceName && id && <>
+                  <Link to={workspacePath(id)} className="workspace-badge" title={workspaceName}>{workspaceName}</Link>
+                  <span aria-hidden="true">/</span>
+                </>}
+                <strong>{titleForRoute(location.pathname)}</strong>
+              </>}
             </div>
           </div>
           <div className="topbar-right">
             {id && adviceStage && <StageHelp key={`${id}/${adviceStage}`} id={id} stage={adviceStage} />}
-            {id && <span className="workspace-badge" title={session.data?.name}>{session.data?.name ?? "Loading workspace…"}</span>}
             {docs && <a className="icon-button" href={docs} target="_blank" rel="noreferrer" aria-label="API documentation" title="API documentation"><BookOpen size={16} /></a>}
-            <button
+            {workspacePage && <button
               className="icon-button"
               aria-label="Toggle activity log"
               onClick={toggleActivity}
             >
               <Activity size={18} />
-            </button>
-            {id && (
+            </button>}
+            {workspacePage && (
               <button
                 className="icon-button"
                 aria-label="Reset workspace"
@@ -313,14 +388,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="workspace-badge">{authUser}</span>
           </div>
         </header>
-        {id && stages.data && (
+        {id && adviceStage && stages.data && (
           <StageStepper
             stages={stages.data}
             completed={session.data?.completed_stages ?? []}
           />
         )}
         <main id="main" className="main-content">
-          {session.error && (
+          {workspacePage && session.error && (
             <Alert
               severity="error"
               action={
@@ -340,7 +415,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
           {id && session.data && <StageContinuation workspace={session.data} />}
         </main>
-        {activity && (
+        {activity && workspacePage && (
           <section className="activity-panel" aria-label="Activity log">
             <div className="panel-heading">
               <h2>Activity log</h2>

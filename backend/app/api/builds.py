@@ -9,7 +9,9 @@ from backend.app.services.workflow import operation, require
 from backend.app.services.workflow_policy import active_stages
 from backend.app.services.builds import BUILD_STAGES, PERSISTENCE_STAGE, run_stage, stage_result
 
-router = APIRouter(prefix="/sessions/{session_id}/builds", tags=["builds"])
+from backend.app.services.audit_capture import AuditRoute
+
+router = APIRouter(route_class=AuditRoute, prefix="/sessions/{session_id}/builds", tags=["builds"])
 
 
 @router.get("/pipeline", response_model=Result[dict])

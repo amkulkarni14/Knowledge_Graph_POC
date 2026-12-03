@@ -64,12 +64,18 @@ def archive(root, session):
 
 def delete_workspace(root, workspace_id, owner):
     """Retire the catalog entry and checkpoint together, retaining local artifacts."""
+    from backend.app.repositories import audit
+
     with catalog(root) as db:
         _schema(db)
-        result = db.execute("DELETE FROM workspace WHERE id=? AND owner=?", (str(workspace_id), owner))
-        if result.rowcount != 1:
+        result = db.execute("DELETE FROM workspace WHERE id=? AND owner=? RETURNING name",
+                            (str(workspace_id), owner)).fetchone()
+        if result is None:
             raise ApiError(404, "session_not_found", "Workspace does not exist or is unavailable")
         db.execute("DELETE FROM workspace_recovery WHERE workspace_id=?", (str(workspace_id),))
+        audit.schema(db)
+        audit.append(db, category="user", event_type="workspace.deleted", message="Workspace deleted.",
+                     owner=owner, actor=owner, workspace_id=str(workspace_id), workspace_name=result[0], severity="success")
 
 
 def snapshot_reference(manifest):
@@ -118,6 +124,15 @@ def checkpoint(session):
                       payload=excluded.payload,fingerprint=excluded.fingerprint,updated_at=excluded.updated_at
                       WHERE workspace_recovery.archived=0""",
                    (str(session.id), VERSION, json.dumps(payload), fingerprint, updated))
+        from backend.app.repositories import audit
+        db.execute("SAVEPOINT checkpoint_audit")
+        try:
+            audit.checkpoint(db, session, updated, fingerprint)
+        except Exception:
+            db.execute("ROLLBACK TO checkpoint_audit")
+            audit.logger.warning("Workspace checkpoint audit could not be stored")
+        finally:
+            db.execute("RELEASE checkpoint_audit")
     session.checkpoint_fingerprint = fingerprint
     session.updated_at = updated
 
@@ -148,7 +163,7 @@ def _legacy_draft(session):
     return None
 
 
-def _snapshot(session, reference):
+def verified_snapshot(session, reference, report_issue=False):
     from backend.app.services import graphs
     if reference is None:
         folder = session.root / "graphs"
@@ -168,12 +183,19 @@ def _snapshot(session, reference):
         return None
     try:
         ontology, build = reference["ontology_id"], reference["build_id"]
-        if not graphs.verify_snapshot(session, ontology, build)["validation"]["ok"]:
+        manifest = graphs.verify_snapshot(session, ontology, build)
+        if manifest["validation"]["ok"] is not True:
             raise ValueError
-        return reference
+        return reference, manifest
     except (KeyError, TypeError, ValueError, ApiError):
-        session.recovery_issues.append("A saved snapshot is missing or failed integrity checks.")
+        if report_issue:
+            session.recovery_issues.append("A saved snapshot is missing or failed integrity checks.")
         return None
+
+
+def _snapshot(session, reference):
+    verified = verified_snapshot(session, reference, report_issue=True)
+    return verified[0] if verified else None
 
 
 def restore(session, row):
@@ -205,6 +227,9 @@ def restore(session, row):
     ctx.source_version = payload.get("source_version", 0)
     ctx.source_info = payload.get("source", {})
     session.reconnect_required = bool(ctx.source_info)
+    file_count = (payload.get("summary") or {}).get("source_files")
+    if session.reconnect_required and type(file_count) is int and file_count > 0:
+        ctx.source_info["file_count"] = file_count
     historical = {stage for stage in payload.get("completed", []) if stage_enabled(session.workflow_policy, stage)}
     session.historical_stages = sorted(historical)
     if historical.intersection(range(11, 16)) and not session.recovered_snapshot:

@@ -6,7 +6,9 @@ from backend.app.core.security import authenticate, create_access_token
 from backend.app.dto.models import Result
 from backend.app.exceptions.handlers import ApiError
 
-router = APIRouter(tags=["auth"])
+from backend.app.services.audit_capture import AuditRoute
+
+router = APIRouter(route_class=AuditRoute, tags=["auth"])
 
 
 class LoginRequest(BaseModel):

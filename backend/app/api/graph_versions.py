@@ -20,7 +20,9 @@ from backend.app.services.graph_exports import CONTENT_TYPES, graphml_response, 
 from backend.app.services.graph_intelligence import draft_query, grounded_answer, structural_insights
 from backend.app.services.neo_graph import EDGE_MATCH, NODE_MATCH, NeoGraphStore
 
-router = APIRouter(tags=["graph versions"])
+from backend.app.services.audit_capture import AuditRoute
+
+router = APIRouter(route_class=AuditRoute, tags=["graph versions"])
 BASE = "/graph-projects/{project}"
 TOOLS = BASE + "/versions/{version}"
 

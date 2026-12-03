@@ -10,6 +10,9 @@ test("validation-only policy hides governance stages and continues to build", as
     .getByLabel("Workspace name")
     .fill("Validation-only browser workspace");
   await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page.getByRole("heading", { name: "Validation-only browser workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Workflow Stages" })).toBeVisible();
+  await page.getByRole("link", { name: "Start Workflow" }).click();
   const sidebar = page.getByRole("complementary", { name: "Main navigation" });
   const navigation = page.getByRole("navigation", {
     name: "Workflow navigation",
@@ -29,10 +32,7 @@ test("validation-only policy hides governance stages and continues to build", as
     page.getByLabel("Workflow progress", { exact: true }),
   ).toContainText("0 of 13");
   await page.getByRole("link", { name: "Home", exact: true }).click();
-  await expect(
-    page.getByText("0 of 13 stages completed", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByText("7. Graph Build Manager")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Workflow Stages" })).toHaveCount(0);
   await expect(
     sidebar.getByRole("link", { name: "Graph Build Manager", exact: true }),
   ).toHaveAttribute("title", "Graph Build Manager");
@@ -141,7 +141,7 @@ test("validation-only policy hides governance stages and continues to build", as
     page.getByRole("heading", { name: "Graph Build Manager", exact: true }),
   ).toBeVisible();
   await expect(page.getByLabel("Breadcrumb")).toHaveText(
-    "Workspace/Graph Build Manager",
+    "Validation-only browser workspace/Graph Build Manager",
   );
   await expect(page.getByLabel("Workflow progress")).toContainText(
     "Stage 7 · Graph Build Manager",
@@ -170,11 +170,7 @@ test("validation-only policy hides governance stages and continues to build", as
   ).toBeVisible();
   await page.reload();
   await page
-    .locator("section")
-    .filter({
-      has: page.getByRole("heading", { name: "Workspaces", exact: true }),
-    })
-    .getByRole("button", { name: "Open workspace" })
+    .getByRole("link", { name: /Validation-only browser workspace/ })
     .click();
   await sidebar
     .getByRole("link", { name: "Ontology Studio", exact: true })

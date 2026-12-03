@@ -7,8 +7,8 @@ export const libraryApi = {
     get<Schema<"SavedDomain">[]>("/domains", undefined, signal),
   createDomain: (domain: Schema<"DomainRequest">) =>
     send<Schema<"SavedDomain">>("POST", "/domains", domain),
-  ontologies: (signal?: AbortSignal) =>
-    get<Schema<"SavedOntology">[]>("/ontologies", undefined, signal),
+  ontologies: (signal?: AbortSignal, workspaceId?: string) =>
+    get<Schema<"SavedOntology">[]>("/ontologies", workspaceId ? { workspace_id: workspaceId } : undefined, signal),
 };
 
 export function useDomains() {
@@ -19,10 +19,10 @@ export function useDomains() {
   });
 }
 
-export function useSavedOntologies() {
+export function useSavedOntologies(workspaceId?: string) {
   return useQuery({
-    queryKey: ["saved-ontologies"],
-    queryFn: ({ signal }) => libraryApi.ontologies(signal),
+    queryKey: ["saved-ontologies", workspaceId],
+    queryFn: ({ signal }) => libraryApi.ontologies(signal, workspaceId),
     retry: false,
   });
 }

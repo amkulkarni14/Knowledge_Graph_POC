@@ -1,5 +1,33 @@
 import { test, expect } from "@playwright/test";
 import { signIn } from "./workflow-fixtures";
+
+test("Home opens a workspace overview that survives refresh and protects unsaved scope", async ({ page }) => {
+  await signIn(page);
+  const name = `Overview verification ${Date.now()}`;
+  await page.getByLabel("Workspace name").fill(name);
+  await page.getByRole("button", { name: "Create Workspace", exact: true }).click();
+  await expect(page).toHaveURL(/\/workspaces\/[^/]+\/overview$/);
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Start Workflow" }).click();
+  await expect(page.getByRole("heading", { name: "Data Sources", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Goal & Scope", exact: true }).click();
+  await page.getByLabel("Project name").fill("Unsaved scope");
+  const nav = page.locator("#sidebar-navigation");
+  await nav.getByRole("link", { name: "Home", exact: true }).click();
+  const confirmation = page.getByRole("dialog");
+  await confirmation.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/\/scope$/);
+  await expect(page.getByLabel("Project name")).toHaveValue("Unsaved scope");
+  await nav.getByRole("link", { name: "Home", exact: true }).click();
+  await confirmation.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Workflow Stages" })).toHaveCount(0);
+  await page.getByRole("link", { name: new RegExp(name) }).click();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+});
+
 test("scope form validation, route guard, and multiple CSV upload use the live backend", async ({
   page,
 }) => {
@@ -7,8 +35,8 @@ test("scope form validation, route guard, and multiple CSV upload use the live b
   await expect(
     page.getByRole("button", { name: "Create workspace" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Toggle navigation" }).click();
-  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
   const workspaceName = `CSV browser workflow ${Date.now()}`;
   await page.getByLabel("Workspace name").fill(workspaceName);
   await page.getByRole("button", { name: "Create workspace" }).click();
@@ -94,9 +122,7 @@ test("scope form validation, route guard, and multiple CSV upload use the live b
   );
   await page.reload();
   await page
-    .locator(".report-row")
-    .filter({ hasText: workspaceName })
-    .getByRole("button", { name: "Open workspace" })
+    .getByRole("link", { name: new RegExp(workspaceName) })
     .click();
   await page.getByRole("link", { name: "Goal & Scope", exact: true }).click();
   await expect(selected.getByRole("listitem").nth(0)).toContainText(first);
@@ -183,6 +209,7 @@ test("shows backend conflicts and connection failures without reporting success"
           }),
         }),
   );
+  await page.getByLabel("Workspace name").fill("Conflict verification");
   await page.getByRole("button", { name: "Create workspace" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "Session capacity reached",

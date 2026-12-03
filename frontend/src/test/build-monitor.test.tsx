@@ -40,7 +40,9 @@ it("shows backend progress, retains open stages, and expands the failed stage", 
   </QueryClientProvider>;
   const view = render(monitor(running));
   expect(screen.getByRole("progressbar", { name: "Build progress" })).toHaveAttribute("aria-valuenow", "33");
-  expect(screen.getByRole("button", { name: /Execution events/ })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("link", { name: /View Execution Logs/ })).toHaveAttribute(
+    "href", "/audit-log?category=pipeline&workspace_id=workspace&build_run_id=active&sort=oldest",
+  );
   await user.click(screen.getByRole("button", { name: /Build Plan/ }));
   expect(screen.getByText("entity types")).toBeVisible();
   view.rerender(monitor({
@@ -56,9 +58,5 @@ it("shows backend progress, retains open stages, and expands the failed stage", 
   expect(screen.getByRole("button", { name: /Data Extraction/ })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByText("Source unavailable.")).toBeVisible();
   expect(screen.getByRole("button", { name: /Data Quality.*Skipped/ })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /Execution events/ }));
-  await user.click(screen.getByRole("combobox", { name: "Event severity" }));
-  await user.click(screen.getByRole("option", { name: "ERROR" }));
-  expect(screen.getByText("Stage stopped before completion.")).toBeVisible();
-  expect(screen.queryByText("Stage started.")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Execution events/ })).toBeNull();
 }, 20000);

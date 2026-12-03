@@ -43,8 +43,8 @@ def request(path, payload=None, timeout=3):
         raise ApiError(502, "ollama_response_invalid", "Ollama returned an unusable response.") from None
 
 
-def check():
-    model = os.getenv("KG_GRAPH_AI_MODEL", "").strip()
+def check(model=None):
+    model = model or os.getenv("KG_GRAPH_AI_MODEL", "").strip()
     if not model:
         raise ApiError(503, "ollama_model_unconfigured", "Set KG_GRAPH_AI_MODEL to an installed Ollama model tag.")
     models = request("/api/tags").get("models", [])
@@ -54,8 +54,8 @@ def check():
     return model
 
 
-def complete(instruction, payload):
-    model = check()
+def complete(instruction, payload, *, model=None):
+    model = check(model) if model else check()
     response = request("/api/chat", {
         "model": model, "stream": False, "format": "json",
         "options": {"temperature": 0, "num_predict": 600},

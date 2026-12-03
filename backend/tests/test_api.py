@@ -174,6 +174,126 @@ def build(client, base):
 
 def test_health_openapi_and_stage_registry(client):
     assert ok(client.get("/api/v1/health"))["status"] == "ok"
+
+
+def test_audit_filters_exports_and_deleted_workspace_history(tmp_path):
+    from backend.app.core.security import create_access_token
+    from backend.app.repositories.audit import record
+
+    settings = make_settings(storage_root=tmp_path)
+    with TestClient(create_app(settings)) as client:
+        client.headers.update(login_headers(client))
+        base = prepared(client)
+        sid = base.rsplit("/", 1)[-1]
+        ok(client.post(base + "/ontology/draft", json={"mode": "schema", "name": "Original ontology"}))
+        ok(client.post(base + "/ontology/draft/save", json={"name": "Updated ontology"}))
+        ok(client.put(base + "/scope", json={
+            "project": "Audit example", "business_questions": ["How are records connected?"],
+            "scope_notes": "secret-value-never-store", "sensitive_columns": ["private-column-never-store"],
+        }))
+        filters = {"workspace_id": sid}
+        saved = ok(client.get("/api/v1/audit/events", params={**filters, "event_type": "ontology.saved"}))
+        [change] = saved["items"]
+        assert change["before_state"]["name"] == "Original ontology"
+        assert change["after_state"]["name"] == "Updated ontology"
+        assert client.delete(f"/api/v1/workspaces/{sid}").status_code == 204
+        page = ok(client.get("/api/v1/audit/events", params={**filters, "limit": 1, "sort": "oldest"}))
+        assert page["items"][0]["event_id"] != ok(client.get("/api/v1/audit/events",
+            params={**filters, "limit": 1, "sort": "oldest", "offset": 1}))["items"][0]["event_id"]
+        assert ok(client.get("/api/v1/audit/summary", params=filters))["total"] == page["total"]
+        records = ok(client.get("/api/v1/audit/events", params={**filters, "q": "Workspace deleted"}))
+        assert records["total"] == 1
+        report = client.get("/api/v1/audit/export/json", params=filters)
+        assert report.status_code == 200 and report.json()["events"]
+        assert "secret-value-never-store" not in report.text
+        assert "private-column-never-store" not in report.text
+        record(tmp_path, owner="admin", actor="=plain-test", category="user",
+               event_type="test.export", message="Test data.")
+        assert "'=plain-test" in client.get("/api/v1/audit/export/csv", params={"event_type": "test.export"}).text
+        stranger = {"Authorization": "Bearer " + create_access_token(settings, "different-user")}
+        assert ok(client.get("/api/v1/audit/events", params=filters, headers=stranger))["total"] == 0
+        activity = ok(client.get("/api/v1/audit/events", params={**filters, "activity": True}))
+        assert {"workspace.deleted", "ontology.saved", "scope.saved"} <= {
+            item["event_type"] for item in activity["items"]
+        }
+        assert ok(client.get("/api/v1/audit/events", params={**filters, "activity": True}, headers=stranger))["total"] == 0
+        assert client.get("/api/v1/audit/events/" + change["event_id"], headers=stranger).status_code == 404
+        assert client.get("/api/v1/audit/export/json", params=filters, headers=stranger).json()["events"] == []
+    with TestClient(create_app(settings)) as client:
+        client.headers.update(login_headers(client))
+        history = ok(client.get("/api/v1/audit/events", params=filters))
+        assert history["total"] == page["total"]
+        assert any(item["event_type"] == "workspace.deleted" for item in history["items"])
+
+
+def test_workspace_dashboard_counts_published_projects(client, monkeypatch):
+    from contextlib import nullcontext
+    from backend.app.repositories import graph_versions
+
+    monkeypatch.setattr(graph_versions, "registry", lambda: nullcontext(None))
+
+    def projects(_db, actor):
+        assert actor == "admin"
+        return [
+            {"current_build_id": "current-v2"},
+            {"current_build_id": "current-v5"},
+            {"current_build_id": None},
+        ]
+
+    monkeypatch.setattr(graph_versions, "list_projects", projects)
+    dashboard = ok(client.get("/api/v1/workspaces/dashboard"))
+    assert dashboard == {"workspaces": [], "total_workspaces": 0, "graphs_built": 0,
+                         "ontologies_created": 0, "published_graphs": 2}
+
+
+def test_audit_project_activity_requires_current_project_access(client, app, monkeypatch):
+    from contextlib import nullcontext
+    from uuid import uuid4
+    from backend.app.repositories import audit, graph_versions
+
+    project, version = str(uuid4()), str(uuid4())
+    audit.record(app.state.config.storage_root, actor="admin", owner="admin", category="user",
+                 event_type="published.accessed", message="Published graph accessed.", project=project, version=version)
+    monkeypatch.setattr(graph_versions, "registry", lambda: nullcontext(None))
+    monkeypatch.setattr(graph_versions, "list_projects", lambda *_: [])
+    params = {"project_id": project, "graph_version_id": version}
+    assert ok(client.get("/api/v1/audit/events", params=params))["total"] == 0
+    monkeypatch.setattr(graph_versions, "list_projects", lambda *_: [
+        {"project_id": project, "name": "Published example", "current_build_id": version},
+    ])
+    [event] = ok(client.get("/api/v1/audit/events", params=params))["items"]
+    assert event["graph_version_id"] == version
+    monkeypatch.setattr(graph_versions, "list_projects", lambda *_: [])
+    assert client.get("/api/v1/audit/events/" + event["event_id"]).status_code == 404
+
+
+def test_audit_imports_checkpoint_events_once_and_records_interruption(tmp_path):
+    from uuid import uuid4
+    from backend.app.repositories import audit, workspace_recovery
+    from backend.app.repositories.library import catalog, register_workspace
+
+    sid, run = str(uuid4()), str(uuid4())
+    stamp = "2026-11-25T08:00:00.000000+00:00"
+    register_workspace(tmp_path, sid, "admin", "Historical build")
+    payload = {"job": {"id": run, "status": "running", "started_at": stamp, "stage": 11,
+                       "steps": [{"stage": 11, "status": "running"}],
+                       "events": [{"time": stamp, "stage": 11, "message": "Stage started."},
+                                  {"time": stamp, "stage": 11, "message": "private legacy value"}]}}
+    with catalog(tmp_path) as db:
+        workspace_recovery._schema(db)
+        db.execute("INSERT INTO workspace_recovery VALUES (?,?,?,?,?,0)",
+                   (sid, workspace_recovery.VERSION, json.dumps(payload), workspace_recovery.digest(payload), stamp))
+    audit.initialize(tmp_path)
+    audit.initialize(tmp_path)
+    with TestClient(create_app(make_settings(storage_root=tmp_path))) as client:
+        client.headers.update(login_headers(client))
+        result = ok(client.get("/api/v1/audit/events", params={"build_run_id": run}))
+        assert result["total"] == 3
+        [stage] = [item for item in result["items"] if item["event_type"] == "pipeline.stage_started"]
+        assert stage["timestamp_utc"] == stamp
+        assert "private legacy value" not in json.dumps(result)
+        [outcome] = ok(client.get("/api/v1/audit/build-runs", params={"build_run_id": run}))["items"]
+        assert outcome["status"] == "interrupted" and outcome["duration_ms"] is None
     stages = ok(client.get("/api/v1/stages"))
     assert [s["no"] for s in stages] == list(range(1, 17))
     spec = client.get("/openapi.json").json()
@@ -469,12 +589,21 @@ def test_build_job_status_and_storage_restoration(client):
             break
         time.sleep(0.01)
     assert status["status"] == "completed", status
+    readiness = ok(client.get(base + "/graphs/readiness"))
+    assert readiness["source"] == "memory" and readiness["previous"] is False
+    assert readiness["nodes"] > 0 and readiness["edges"] > 0
     pipeline = ok(client.get(base + "/builds/pipeline"))
     assert [step["stage"] for step in status["steps"]] == [item["stage"] for item in pipeline["steps"]]
     assert all(step["status"] == "completed" and step["duration_ms"] >= 0 and step["result"]
                for step in status["steps"])
     assert [item["time"] for item in status["events"]] == sorted(item["time"] for item in status["events"])
     assert sum(event["severity"] == "success" for event in status["events"]) == len(status["steps"])
+    run_filter = {"build_run_id": status["id"]}
+    log = ok(client.get("/api/v1/audit/events", params={**run_filter, "sort": "oldest"}))
+    assert len([e for e in log["items"] if e["event_type"] == "pipeline.stage_completed"]) == len(status["steps"])
+    assert len({e["event_id"] for e in log["items"]}) == log["total"]
+    [run] = ok(client.get("/api/v1/audit/build-runs", params=run_filter))["items"]
+    assert run["status"] == "success" and run["duration_ms"] >= 0 and run["results"]["nodes"] > 0
     assert pipeline_settings.storage_dir == previous
     assert ok(client.get(base + "/builds/stages/15"))["ok"]
 
@@ -518,6 +647,7 @@ def test_build_monitor_keeps_completed_steps_when_extraction_fails(client, monke
             break
         time.sleep(.01)
     assert job["status"] == "failed"
+    assert ok(client.get(base + "/graphs/readiness")) == {"source": None}
     assert [step["status"] for step in job["steps"]] == ["completed", "failed", "skipped", "skipped", "skipped", "skipped"]
     assert job["error"]["message"] == "Could not read the source"
     assert all(job["error"]["message"] not in event["message"] for event in job["events"])
@@ -1063,10 +1193,62 @@ def test_ollama_transport_checks_tag_and_uses_local_json(monkeypatch):
     assert error.value.code == "ollama_model_missing"
 
 
+def test_visual_designer_save_layout_validation_and_recovery(tmp_path):
+    from backend.app.core.security import create_access_token
+
+    settings = make_settings(storage_root=tmp_path, workflow_policy="poc_validation_only")
+    with TestClient(create_app(settings)) as client:
+        client.headers.update(login_headers(client))
+        base = prepared(client)
+        design = base + "/ontology/designer"
+        ok(client.post(base + "/ontology/draft", json={"mode": "schema"}))
+        original = ok(client.get(design))
+        model = original["ontology"]
+        model["classes"][0]["description"] = "Updated in the designer"
+        attributes = next(item["attributes"] for item in model["classes"] if item["attributes"])
+        attributes[0]["name"] = "designer_property"
+        save_path = base + "/ontology/draft/save"
+        payload = {"name": model["name"], "ontology": model, "expected_revision": original["revision"]}
+        ok(client.post(design + "/check", json={"ontology": model}))
+        assert ok(client.get(design))["revision"] == original["revision"]
+        ok(client.post(save_path, json=payload))
+        assert client.post(save_path, json=payload).status_code == 409
+        assert ok(client.post(base + "/ontology/validate"))["ok"]
+        assert build(client, base)["ok"]
+        point = {"x": 125.5, "y": -42}
+        layout = {"positions": {model["classes"][0]["name"]: point}}
+        ok(client.put(design + "/layout", json=layout))
+        assert ok(client.get(design))["positions"] == layout["positions"]
+        assert ok(client.get(base + "/graphs/readiness"))["source"] == "memory"
+        assert ok(client.get(base + "/ontology/validation"))["ok"]
+        other = {"Authorization": "Bearer " + create_access_token(settings, "other-user")}
+        assert client.get(design, headers=other).status_code == 404
+        assert client.put(design + "/layout", json=layout, headers=other).status_code == 404
+        sid = base.rsplit("/", 1)[-1]
+        [event] = ok(client.get("/api/v1/audit/events", params={
+            "event_type": "ontology.saved", "workspace_id": sid, "status": "success",
+        }))["items"]
+        assert event["after_state"]["classes"]
+        newest = ok(client.get(design))
+        newest["ontology"]["classes"][0]["description"] = "Another change"
+        ok(client.post(save_path, json={"name": model["name"], "ontology": newest["ontology"],
+                                      "expected_revision": newest["revision"]}))
+        assert ok(client.get(base + "/graphs/readiness"))["source"] is None
+        assert client.get(base + "/ontology/validation").status_code == 409
+
+    with TestClient(create_app(settings)) as client:
+        client.headers.update(login_headers(client))
+        ok(client.post(f"/api/v1/workspaces/{sid}/reopen"))
+        restored = ok(client.get(design))
+        assert restored["positions"] == layout["positions"]
+        assert restored["ontology"]["classes"][0]["description"] == "Another change"
+
+
 def test_durable_workspace_reopens_saved_progress_and_snapshot(tmp_path, monkeypatch):
     from backend.app.core.security import create_access_token
     from backend.app.services.builds import BuildRunner
 
+    monkeypatch.delenv("KG_META_DSN", raising=False)
     settings = make_settings(storage_root=tmp_path, workflow_policy="poc_validation_only")
     with TestClient(create_app(settings), raise_server_exceptions=False) as client:
         client.headers.update(login_headers(client))
@@ -1094,13 +1276,26 @@ def test_durable_workspace_reopens_saved_progress_and_snapshot(tmp_path, monkeyp
         assert client.get(base).status_code == 404
         [inactive] = ok(client.get("/api/v1/workspaces"))
         assert inactive["historical_stages"] == completed and not inactive["active"]
+        dashboard = ok(client.get("/api/v1/workspaces/dashboard"))
+        assert dashboard["total_workspaces"] == dashboard["graphs_built"] == dashboard["ontologies_created"] == 1
+        assert dashboard["published_graphs"] is None
+        assert dashboard["workspaces"][0]["graph_source"] == "snapshot"
+        assert client.get(base).status_code == 404
         path = "/api/v1/workspaces/" + sid + "/reopen"
         other = {"Authorization": "Bearer " + create_access_token(settings, "another-user")}
         assert ok(client.get("/api/v1/workspaces", headers=other)) == []
+        assert ok(client.get("/api/v1/workspaces/dashboard", headers=other))["workspaces"] == []
+        assert ok(client.get("/api/v1/ontologies", params={"workspace_id": sid}, headers=other)) == []
+        assert len(ok(client.get("/api/v1/ontologies", params={"workspace_id": sid}))) == 1
         assert client.post(path, headers=other).status_code == 404
         recovered = ok(client.post(path))
+        assert ok(client.get(base + "/graphs/readiness")) == {
+            "source": "snapshot", "nodes": snapshot["nodes"], "edges": snapshot["edges"],
+        }
         assert recovered["domain_id"] == domain["id"]
         assert recovered["reconnect_required"]
+        assert recovered["summary"]["columns"] > recovered["summary"]["tables"] > 0
+        assert recovered["summary"]["source_files"] > 0
         assert recovered["historical_stages"] == completed
         assert set(recovered["completed_stages"]) == {1, 3, 4, 5, 8, 10}
         assert ok(client.get(base + "/ontology/draft"))["name"] == "Recovery graph"
@@ -1138,8 +1333,10 @@ def test_durable_workspace_reopens_saved_progress_and_snapshot(tmp_path, monkeyp
     (tmp_path / sid / "graphs" / snapshot["ontology_id"] / snapshot["build_id"] / "graph.json.gz").write_bytes(b"bad")
     with TestClient(create_app(settings), raise_server_exceptions=False) as client:
         client.headers.update(login_headers(client))
+        assert ok(client.get("/api/v1/workspaces/dashboard"))["graphs_built"] == 0
         recovered = ok(client.post(path))
         assert recovered["snapshot"] is None
+        assert ok(client.get(base + "/graphs/readiness")) == {"source": None}
         assert any("integrity" in issue for issue in recovered["recovery_issues"])
         files = {
             artifact: artifact.read_bytes()

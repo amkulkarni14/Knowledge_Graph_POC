@@ -9,7 +9,9 @@ from backend.app.dto.models import Result
 from backend.app.services.insights import dashboard
 from backend.app.services.workflow import operation
 
-router = APIRouter(prefix="/sessions/{session_id}", tags=["business insights"])
+from backend.app.services.audit_capture import AuditRoute
+
+router = APIRouter(route_class=AuditRoute, prefix="/sessions/{session_id}", tags=["business insights"])
 
 
 @router.get("/insights", response_model=Result[InsightsResponse])

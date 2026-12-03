@@ -14,6 +14,7 @@ export const scopeApi = {
     send<JsonObject>("PUT", p(id, "/scope"), body),
 };
 export const sourcesApi = {
+  health: (id: string, signal?: AbortSignal) => get<{ status: string }>(p(id, "/sources/health"), undefined, signal),
   schema: (id: string, signal?: AbortSignal) =>
     get<Record<string, string[]>>(p(id, "/sources/schema"), undefined, signal),
   read: (id: string, signal?: AbortSignal) =>
@@ -51,6 +52,12 @@ export const metadataApi = {
     get<JsonObject[]>(p(id, "/metadata/analysis"), undefined, signal),
 };
 export const ontologyApi = {
+  designer: (id: string, signal?: AbortSignal) =>
+    get<Schema<"DesignerState">>(p(id, "/ontology/designer"), undefined, signal),
+  checkDesigner: (id: string, body: Schema<"OntologyRequest">) =>
+    send<Schema<"Ontology">>("POST", p(id, "/ontology/designer/check"), body),
+  saveLayout: (id: string, body: Schema<"OntologyLayout">) =>
+    send<Schema<"OntologyLayout">>("PUT", p(id, "/ontology/designer/layout"), body),
   draft: (id: string, signal?: AbortSignal) =>
     get<Schema<"Ontology">>(p(id, "/ontology/draft"), undefined, signal),
   create: (id: string, body: Schema<"DraftRequest">) =>
@@ -175,6 +182,9 @@ export const buildsApi = {
     get<Page>(p(id, `/builds/cleaning/${kind}`), { offset, limit: 25 }, signal),
 };
 export const graphsApi = {
+  readiness: (id: string, signal?: AbortSignal) =>
+    get<{ source: "memory" | "snapshot" | null; previous?: boolean; nodes?: number; edges?: number }>(
+      p(id, "/graphs/readiness"), undefined, signal),
   data: (
     id: string,
     params: GraphSelection & {

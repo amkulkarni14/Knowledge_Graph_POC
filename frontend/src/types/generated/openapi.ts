@@ -119,6 +119,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workspace Dashboard */
+        get: operations["workspace_dashboard_api_v1_workspaces_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{session_id}/reopen": {
         parameters: {
             query?: never;
@@ -617,6 +634,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{session_id}/ontology/designer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Designer */
+        get: operations["designer_api_v1_sessions__session_id__ontology_designer_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/ontology/designer/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Designer Model */
+        post: operations["check_designer_model_api_v1_sessions__session_id__ontology_designer_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/ontology/designer/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Layout */
+        put: operations["save_layout_api_v1_sessions__session_id__ontology_designer_layout_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{session_id}/ontology/draft/revert": {
         parameters: {
             query?: never;
@@ -1038,6 +1106,23 @@ export interface paths {
         };
         /** Cleaning */
         get: operations["cleaning_api_v1_sessions__session_id__builds_cleaning__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/graphs/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Readiness */
+        get: operations["readiness_api_v1_sessions__session_id__graphs_readiness_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1783,6 +1868,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Events */
+        get: operations["events_api_v1_audit_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail */
+        get: operations["detail_api_v1_audit_events__event_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summary */
+        get: operations["summary_api_v1_audit_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Options */
+        get: operations["options_api_v1_audit_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/build-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Runs */
+        get: operations["runs_api_v1_audit_build_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/export/{format_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export */
+        get: operations["export_api_v1_audit_export__format_name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2064,6 +2251,13 @@ export interface components {
                 [key: string]: components["schemas"]["Rule"][];
             } | null;
         };
+        /** CanvasPoint */
+        CanvasPoint: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
         /**
          * Cardinality
          * @enum {string}
@@ -2209,6 +2403,16 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** DesignerState */
+        DesignerState: {
+            /** Positions */
+            positions?: {
+                [key: string]: components["schemas"]["CanvasPoint"];
+            };
+            ontology: components["schemas"]["Ontology"];
+            /** Revision */
+            revision: string;
+        };
         /** DomainRequest */
         DomainRequest: {
             /** Project */
@@ -2296,7 +2500,9 @@ export interface components {
              * @default groq
              * @enum {string}
              */
-            provider: "groq" | "ollama" | "rules";
+            provider: "groq" | "ollama" | "rules" | "enterprise_llm";
+            /** Model */
+            model?: string | null;
             /** Notice */
             notice?: string | null;
         };
@@ -2359,6 +2565,12 @@ export interface components {
             ontology_id?: string | null;
             /** Build Id */
             build_id?: string | null;
+            /**
+             * Mode
+             * @default auto
+             * @enum {string}
+             */
+            mode: "auto" | "standard" | "reasoning" | "local";
         };
         /** GraphView */
         GraphView: {
@@ -2546,6 +2758,13 @@ export interface components {
              */
             change_note: string;
         };
+        /** OntologyLayout */
+        OntologyLayout: {
+            /** Positions */
+            positions?: {
+                [key: string]: components["schemas"]["CanvasPoint"];
+            };
+        };
         /** OntologyRequest */
         OntologyRequest: {
             ontology: components["schemas"]["ApiOntology"];
@@ -2731,6 +2950,10 @@ export interface components {
         Result_ConnectionView_: {
             data: components["schemas"]["ConnectionView"];
         };
+        /** Result[DesignerState] */
+        Result_DesignerState_: {
+            data: components["schemas"]["DesignerState"];
+        };
         /** Result[GraphAnswer] */
         Result_GraphAnswer_: {
             data: components["schemas"]["GraphAnswer"];
@@ -2742,6 +2965,10 @@ export interface components {
         /** Result[InsightsResponse] */
         Result_InsightsResponse_: {
             data: components["schemas"]["InsightsResponse"];
+        };
+        /** Result[OntologyLayout] */
+        Result_OntologyLayout_: {
+            data: components["schemas"]["OntologyLayout"];
         };
         /** Result[Ontology] */
         Result_Ontology_: {
@@ -2785,6 +3012,10 @@ export interface components {
             data: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** Result[WorkspaceDashboard] */
+        Result_WorkspaceDashboard_: {
+            data: components["schemas"]["WorkspaceDashboard"];
         };
         /** Result[dict] */
         Result_dict_: {
@@ -2898,6 +3129,9 @@ export interface components {
         SaveDraftRequest: {
             /** Name */
             name: string;
+            ontology?: components["schemas"]["ApiOntology"] | null;
+            /** Expected Revision */
+            expected_revision?: string | null;
         };
         /** SavedDomain */
         SavedDomain: {
@@ -2945,6 +3179,8 @@ export interface components {
             name: string;
             /** Versions */
             versions: components["schemas"]["SavedOntologyVersion"][];
+            /** Updated At */
+            updated_at?: string | null;
         };
         /** SavedOntologyVersion */
         SavedOntologyVersion: {
@@ -3156,6 +3392,69 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** WorkspaceDashboard */
+        WorkspaceDashboard: {
+            /** Workspaces */
+            workspaces: components["schemas"]["WorkspaceDirectoryItem"][];
+            /** Total Workspaces */
+            total_workspaces: number;
+            /** Graphs Built */
+            graphs_built: number;
+            /** Ontologies Created */
+            ontologies_created: number | null;
+            /** Published Graphs */
+            published_graphs: number | null;
+        };
+        /** WorkspaceDirectoryItem */
+        WorkspaceDirectoryItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Completed Stages */
+            completed_stages: number[];
+            /** Source Version */
+            source_version: number;
+            /** Job */
+            job: {
+                [key: string]: unknown;
+            } | null;
+            /** Expires In Seconds */
+            expires_in_seconds: number;
+            summary?: components["schemas"]["WorkspaceSummary"];
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /** Domain Id */
+            domain_id?: string | null;
+            /**
+             * Reconnect Required
+             * @default false
+             */
+            reconnect_required: boolean;
+            /** Historical Stages */
+            historical_stages?: number[];
+            /** Recovery Issues */
+            recovery_issues?: string[];
+            /** Snapshot */
+            snapshot?: {
+                [key: string]: string;
+            } | null;
+            /** Published Build */
+            published_build?: {
+                [key: string]: string;
+            } | null;
+            build_configuration?: components["schemas"]["BuildRequest"] | null;
+            /** Graph Source */
+            graph_source?: ("memory" | "snapshot") | null;
+        };
         /** WorkspaceItem */
         WorkspaceItem: {
             /** Name */
@@ -3231,6 +3530,10 @@ export interface components {
             source_files: number;
             /** Tables */
             tables?: number | null;
+            /** Columns */
+            columns?: number | null;
+            /** Foreign Keys */
+            foreign_keys?: number | null;
             /** Table Types */
             table_types?: {
                 [key: string]: number;
@@ -3430,6 +3733,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Result_list_SessionView__"];
+                };
+            };
+        };
+    };
+    workspace_dashboard_api_v1_workspaces_dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_WorkspaceDashboard_"];
                 };
             };
         };
@@ -4541,6 +4864,107 @@ export interface operations {
             };
         };
     };
+    designer_api_v1_sessions__session_id__ontology_designer_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_DesignerState_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_designer_model_api_v1_sessions__session_id__ontology_designer_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OntologyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_Ontology_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_layout_api_v1_sessions__session_id__ontology_designer_layout_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OntologyLayout"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_OntologyLayout_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     revert_api_v1_sessions__session_id__ontology_draft_revert_post: {
         parameters: {
             query?: never;
@@ -5505,6 +5929,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Result_Page_dict__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readiness_api_v1_sessions__session_id__graphs_readiness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_dict_"];
                 };
             };
             /** @description Validation Error */
@@ -7176,7 +7631,9 @@ export interface operations {
     };
     ontologies_api_v1_ontologies_get: {
         parameters: {
-            query?: never;
+            query?: {
+                workspace_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7190,6 +7647,256 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Result_list_SavedOntology__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    events_api_v1_audit_events_get: {
+        parameters: {
+            query?: {
+                activity?: boolean;
+                workspace_id?: string | null;
+                project_id?: string | null;
+                graph_version_id?: string | null;
+                build_run_id?: string | null;
+                category?: ("pipeline" | "change" | "user" | "system" | "issues") | null;
+                severity?: ("info" | "success" | "warning" | "error") | null;
+                status?: string | null;
+                event_type?: string | null;
+                actor?: string | null;
+                stage_id?: number | null;
+                start?: string | null;
+                end?: string | null;
+                q?: string | null;
+                sort?: "newest" | "oldest";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_Page_dict__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    detail_api_v1_audit_events__event_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    summary_api_v1_audit_summary_get: {
+        parameters: {
+            query?: {
+                activity?: boolean;
+                workspace_id?: string | null;
+                project_id?: string | null;
+                graph_version_id?: string | null;
+                build_run_id?: string | null;
+                category?: ("pipeline" | "change" | "user" | "system" | "issues") | null;
+                severity?: ("info" | "success" | "warning" | "error") | null;
+                status?: string | null;
+                event_type?: string | null;
+                actor?: string | null;
+                stage_id?: number | null;
+                start?: string | null;
+                end?: string | null;
+                q?: string | null;
+                sort?: "newest" | "oldest";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    options_api_v1_audit_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_dict_"];
+                };
+            };
+        };
+    };
+    runs_api_v1_audit_build_runs_get: {
+        parameters: {
+            query?: {
+                activity?: boolean;
+                workspace_id?: string | null;
+                project_id?: string | null;
+                graph_version_id?: string | null;
+                build_run_id?: string | null;
+                category?: ("pipeline" | "change" | "user" | "system" | "issues") | null;
+                severity?: ("info" | "success" | "warning" | "error") | null;
+                status?: string | null;
+                event_type?: string | null;
+                actor?: string | null;
+                stage_id?: number | null;
+                start?: string | null;
+                end?: string | null;
+                q?: string | null;
+                sort?: "newest" | "oldest";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_Page_dict__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_v1_audit_export__format_name__get: {
+        parameters: {
+            query?: {
+                activity?: boolean;
+                workspace_id?: string | null;
+                project_id?: string | null;
+                graph_version_id?: string | null;
+                build_run_id?: string | null;
+                category?: ("pipeline" | "change" | "user" | "system" | "issues") | null;
+                severity?: ("info" | "success" | "warning" | "error") | null;
+                status?: string | null;
+                event_type?: string | null;
+                actor?: string | null;
+                stage_id?: number | null;
+                start?: string | null;
+                end?: string | null;
+                q?: string | null;
+                sort?: "newest" | "oldest";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                format_name: "csv" | "json";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
