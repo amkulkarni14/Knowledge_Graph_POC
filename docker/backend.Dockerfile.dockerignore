@@ -16,3 +16,7 @@ scripts/*
 !scripts/run_pipeline.py
 **/__pycache__/
 **/.env*
+
+# Local development and test artifacts
+frontend/.local/
+frontend/.local/**

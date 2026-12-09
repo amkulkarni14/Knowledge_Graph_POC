@@ -98,6 +98,8 @@ def run(ctx: PipelineContext) -> nx.MultiDiGraph:
     ctx.invalidate_from(14)
     if ctx.ontology_validation_digest is not None:
         G.graph["ontology_validation_digest"] = ctx.ontology_validation_digest
+    if ctx.source_info.get("mode") == "documents":
+        G.graph["local_documents"] = True
     ctx.graph = G
     ctx.build_stats = {**stats, "quarantine": quarantine}
     ctx.log(14, f"NetworkX MultiDiGraph built: {G.number_of_nodes()} nodes, {G.number_of_edges()} edges")

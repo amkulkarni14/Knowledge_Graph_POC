@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
+import * as apiClient from "../api/client";
 import { sourcesApi } from "../api/workflowApi";
 import { useSessionStore } from "../app/store";
 import SourcesPage from "../features/sources/SourcesPage";
@@ -22,6 +23,7 @@ beforeEach(() => {
   useSessionStore.getState().setSession("test-workspace");
   vi.spyOn(guidedSources, "types").mockResolvedValue(manifest);
   vi.spyOn(guidedSources, "candidate").mockResolvedValue(null);
+  vi.spyOn(apiClient, "get").mockResolvedValue([]);
 });
 
 function mount() {

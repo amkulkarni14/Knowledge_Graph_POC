@@ -1745,6 +1745,49 @@
         }
       }
     },
+    "/api/v1/sessions/{session_id}/metadata/analysis/relationships": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Relationships",
+        "operationId": "relationships_api_v1_sessions__session_id__metadata_analysis_relationships_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result_list_dict__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions/{session_id}/metadata/analysis": {
       "get": {
         "tags": [
@@ -8617,6 +8660,410 @@
           }
         }
       }
+    },
+    "/api/v1/sessions/{session_id}/documents": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "List Documents",
+        "operationId": "list_documents_api_v1_sessions__session_id__documents_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result_list_dict__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Upload",
+        "operationId": "upload_api_v1_sessions__session_id__documents_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result_list_dict__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{session_id}/documents/{identity}/preview": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Preview",
+        "operationId": "preview_api_v1_sessions__session_id__documents__identity__preview_get",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Identity"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{session_id}/documents/{identity}/claims": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Claims",
+        "operationId": "claims_api_v1_sessions__session_id__documents__identity__claims_get",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Identity"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{session_id}/documents/{identity}/evidence/{index}": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Evidence",
+        "operationId": "evidence_api_v1_sessions__session_id__documents__identity__evidence__index__get",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Identity"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Index"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{session_id}/documents/{identity}/cancel": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Cancel",
+        "operationId": "cancel_api_v1_sessions__session_id__documents__identity__cancel_post",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Identity"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{session_id}/documents/activate": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Activate",
+        "operationId": "activate_api_v1_sessions__session_id__documents_activate_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9820,6 +10267,32 @@
         ],
         "title": "DesignerState"
       },
+      "DocumentSelection": {
+        "properties": {
+          "claims": {
+            "patternProperties": {
+              "^[0-9a-f]{64}$": {
+                "items": {
+                  "type": "integer",
+                  "exclusiveMaximum": 100000,
+                  "minimum": 0
+                },
+                "type": "array"
+              }
+            },
+            "type": "object",
+            "maxProperties": 20,
+            "minProperties": 1,
+            "title": "Claims"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "claims"
+        ],
+        "title": "DocumentSelection"
+      },
       "DomainRequest": {
         "properties": {
           "project": {
@@ -10036,6 +10509,7 @@
           "provider": {
             "type": "string",
             "enum": [
+              "gemini",
               "groq",
               "ollama",
               "rules",
@@ -10139,7 +10613,8 @@
               "count_relationships",
               "path",
               "insights",
-              "clarify"
+              "clarify",
+              "analytics"
             ],
             "title": "Operation"
           },
@@ -10227,6 +10702,16 @@
               }
             ],
             "title": "Target Id"
+          },
+          "analytics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphAnalytics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -10235,6 +10720,177 @@
           "operation"
         ],
         "title": "GraphQueryPlan"
+      },
+      "GraphAnalytics": {
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TraversalStep"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Steps"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/QueryFilter"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Filters"
+          },
+          "measure": {
+            "type": "string",
+            "enum": [
+              "count_distinct",
+              "sum",
+              "average",
+              "min",
+              "max"
+            ],
+            "title": "Measure"
+          },
+          "position": {
+            "type": "integer",
+            "maximum": 4,
+            "minimum": 0,
+            "title": "Position"
+          },
+          "property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property"
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueryField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "title": "Order",
+            "default": "desc"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 40,
+            "minimum": 1,
+            "title": "Limit",
+            "default": 10
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "measure",
+          "position"
+        ],
+        "title": "GraphAnalytics"
+      },
+      "QueryField": {
+        "properties": {
+          "position": {
+            "type": "integer",
+            "maximum": 4,
+            "minimum": 0,
+            "title": "Position"
+          },
+          "property": {
+            "type": "string",
+            "title": "Property"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "position",
+          "property"
+        ],
+        "title": "QueryField"
+      },
+      "QueryFilter": {
+        "properties": {
+          "position": {
+            "type": "integer",
+            "maximum": 4,
+            "minimum": 0,
+            "title": "Position"
+          },
+          "property": {
+            "type": "string",
+            "title": "Property"
+          },
+          "comparison": {
+            "type": "string",
+            "enum": [
+              "equals",
+              "contains",
+              "gt",
+              "gte",
+              "lt",
+              "lte"
+            ],
+            "title": "Comparison"
+          },
+          "literal": {
+            "type": "string",
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Literal"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "position",
+          "property",
+          "comparison",
+          "literal"
+        ],
+        "title": "QueryFilter"
+      },
+      "TraversalStep": {
+        "properties": {
+          "relationship": {
+            "type": "string",
+            "title": "Relationship"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "out",
+              "in"
+            ],
+            "title": "Direction"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "relationship",
+          "label",
+          "direction"
+        ],
+        "title": "TraversalStep"
       },
       "GraphQuestion": {
         "properties": {
@@ -12165,7 +12821,6 @@
             },
             "type": "array",
             "maxItems": 100,
-            "minItems": 1,
             "title": "Business Questions"
           },
           "scope_notes": {
@@ -12436,6 +13091,16 @@
               "guide"
             ],
             "title": "Mode"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "groq",
+              "rules"
+            ],
+            "title": "Provider",
+            "default": "rules"
           },
           "suggestions": {
             "items": {

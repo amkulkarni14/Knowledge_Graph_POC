@@ -15,6 +15,7 @@ export interface Stage {
   part: string;
   icon: string;
   prerequisites?: number[];
+  business_questions_enabled?: boolean;
 }
 export interface Job {
   id: string;

@@ -1,4 +1,4 @@
-﻿import { useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Alert, Button, MenuItem, TextField } from "@mui/material";
 import { Link } from "react-router-dom";
@@ -29,6 +29,7 @@ type Insight = {
 };
 type Answer = {
   answer: string;
+  provider?: "groq" | "rules";
   citations: number[];
   evidence: JsonObject[];
   trace?: JsonObject[];
@@ -70,7 +71,7 @@ export function IntelligenceTools({
   });
   const suggest = useMutation({
     mutationFn: () =>
-      send<{ cypher: string }>("POST", path + "/query-draft", {
+      send<{ cypher: string; provider?: "gemini" | "groq" | "rules"; notice?: string }>("POST", path + "/query-draft", {
         question: question.trim(),
       }),
     onSuccess: (data) => {
@@ -198,6 +199,8 @@ export function IntelligenceTools({
         )}
         {mode === "language" && suggest.data && (
           <div className="form-stack mt-4">
+            {suggest.data.provider && <p className="muted">Drafted by {suggest.data.provider === "gemini" ? "Gemini" : suggest.data.provider}.</p>}
+            {suggest.data.notice && <p className="muted">{suggest.data.notice}</p>}
             <TextField
               label="Review or edit generated Cypher"
               value={draft}
@@ -265,6 +268,7 @@ export function IntelligenceTools({
         <>
           <Panel title="Answer">
             <p>{answer.data.answer}</p>
+            {answer.data.provider && <p className="muted">Answered by {answer.data.provider}.</p>}
             <p>
               Referenced evidence IDs:{" "}
               {answer.data.citations.join(", ") || "None"}

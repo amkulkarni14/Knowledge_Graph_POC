@@ -40,10 +40,12 @@ def session(client):
     return ok(client.post("/api/v1/sessions", json={"name": "API test"}), 201)["id"]
 
 
-def scoped(client):
+def scoped(client, *, questions=None):
     sid = session(client)
     base = f"/api/v1/sessions/{sid}"
-    ok(client.put(base + "/scope", json={"project": "Test", "business_questions": ["How are records connected?"]}))
+    questions = ["How are records connected?"] if questions is None else questions
+    assert ok(client.put(base + "/scope", json={"project": "Test", "business_questions": questions}))[
+        "business_questions"] == questions
     return base
 
 
@@ -126,8 +128,8 @@ def upload_csv(client, base):
                        files=[("files", (p.name, p.read_bytes(), "text/csv")) for p in sorted(folder.glob("*.csv"))])
 
 
-def prepared(client):
-    base = scoped(client)
+def prepared(client, *, questions=None):
+    base = scoped(client, questions=questions)
     ok(upload_csv(client, base))
     ok(client.post(base + "/metadata/extract"))
     ok(client.post(base + "/metadata/analyze"))
@@ -151,6 +153,19 @@ def test_confirmed_source_schema_lists_only_selected_assets_before_extraction(cl
     assert client.get(base + "/metadata").status_code == 409
     assert client.get(path, headers={"Authorization": ""}).status_code == 401
     assert client.delete(base + "/sources").status_code == 204
+    assert client.get(path).status_code == 409
+
+
+def test_metadata_relationships_follow_current_schema(client):
+    base = scoped(client)
+    path = base + "/metadata/analysis/relationships"
+    assert client.get(path).status_code == 409
+    ok(upload_csv(client, base))
+    ok(client.post(base + "/metadata/extract"))
+    analyzed = ok(client.post(base + "/metadata/analyze"))
+    assert analyzed["relationships"]
+    assert ok(client.get(path)) == analyzed["relationships"]
+    ok(client.put(base + "/scope", json={"project": "Updated", "business_questions": ["How are records connected?"]}))
     assert client.get(path).status_code == 409
 
 
@@ -395,6 +410,7 @@ def test_stage_advice_uses_aggregate_context_without_changing_workflow(client, m
 
     base = prepared(client)
     before = ok(client.get(base))["completed_stages"]
+    monkeypatch.setenv("KG_GRAPH_AI_PROVIDER", "groq")
     completion = Mock(return_value={"suggestions": ["Compare inferred keys with the schema."]})
     monkeypatch.setattr(stage_advice, "model_completion", completion)
     response = ok(client.post(base + "/stage-advice/3", json={"question": "How do I review keys?"}))
@@ -772,15 +788,16 @@ def test_rule_and_batch_validation(client):
 def test_validation_only_workflow_builds_without_approval(tmp_path):
     from backend.app.services.workflow_policy import VALIDATION_ONLY
 
-    app = create_app(make_settings(storage_root=tmp_path, workflow_policy=VALIDATION_ONLY))
+    app = create_app(make_settings(storage_root=tmp_path, workflow_policy=VALIDATION_ONLY, scope_business_questions=""))
     with TestClient(app, raise_server_exceptions=False) as client:
         client.headers.update(login_headers(client))
         stages = {stage["no"]: stage for stage in ok(client.get("/api/v1/stages"))}
         assert set(stages) == set(range(1, 17)) - {6, 7, 9}
+        assert stages[1]["business_questions_enabled"] is False
         assert stages[8]["prerequisites"] == [5]
         assert stages[10]["prerequisites"] == [3, 8]
 
-        base = prepared(client)
+        base = prepared(client, questions=[])
         draft = ok(client.post(base + "/ontology/draft",
                                json={"mode": "schema", "name": "Customer 360 Ontology"}))["ontology"]
         assert draft["name"] == "Customer 360 Ontology"
@@ -851,6 +868,34 @@ def test_validation_only_workflow_builds_without_approval(tmp_path):
         assert client.post(base + "/builds/stages/10", json={}).status_code == 409
         assert ok(client.post(base + "/ontology/validate"))["ok"]
         ok(client.post(base + "/builds/stages/10", json={}))
+
+
+def test_scope_question_flag_preserves_saved_answers_and_restores_validation(tmp_path):
+    defaults = {"storage_root": tmp_path, "workflow_policy": "poc_validation_only"}
+    questions = ["How are records connected?"]
+    with TestClient(create_app(make_settings(**defaults, scope_business_questions="true"))) as client:
+        client.headers.update(login_headers(client))
+        base = scoped(client, questions=questions)
+        assert next(stage for stage in ok(client.get("/api/v1/stages")) if stage["no"] == 1)[
+            "business_questions_enabled"] is True
+        response = client.put(base + "/scope", json={"project": "Test", "business_questions": []})
+        assert response.status_code == 422
+        assert response.json()["error"]["details"] == [
+            {"location": ["body", "business_questions"], "type": "too_short"},
+        ]
+
+    with TestClient(create_app(make_settings(**defaults, scope_business_questions="false"))) as client:
+        client.headers.update(login_headers(client))
+        sid = base.rsplit("/", 1)[-1]
+        ok(client.post(f"/api/v1/workspaces/{sid}/reopen"))
+        assert ok(client.get(base + "/scope"))["business_questions"] == questions
+        response = client.put(base + "/scope", json={"project": "Updated", "business_questions": []})
+        assert ok(response)["business_questions"] == questions
+        assert 1 in ok(client.get(base))["completed_stages"]
+        assert client.put(base + "/scope", json={"project": "", "business_questions": []}).status_code == 422
+        assert client.post("/api/v1/domains", json={
+            "name": "Domain", "project": "Test", "business_questions": [],
+        }).status_code == 422
 
 
 def test_workflow_policy_cannot_enable_validation_only_in_production():
@@ -1124,6 +1169,60 @@ def test_workspace_graph_questions_validate_plans_run_read_only_and_exclude_resu
     assert client.post(endpoint, json={"question": "Show accounts"}).status_code == 422
 
 
+def test_gemini_graph_question_reports_actual_provider_and_grounded_count(client, monkeypatch):
+    from backend.app.services import gemini_provider
+
+    base = approved(client)
+    assert build(client, base)["ok"]
+    endpoint = base + "/graphs/questions"
+    monkeypatch.setenv("KG_GRAPH_AI_PROVIDER", "gemini")
+    monkeypatch.setenv("KG_GRAPH_AI_ENABLED", "true")
+    def complete(_, payload, **kwargs):
+        return {"operation": "count_entities", "label": payload["question"].split()[2]}
+    completion = Mock(side_effect=complete)
+    monkeypatch.setattr(gemini_provider, "complete", completion)
+    question = {"question": "How many Account entities are there?"}
+    answer = ok(client.post(endpoint, json=question))
+    assert answer["provider"] == "gemini"
+    assert answer["explanation_source"] == "calculated"
+    assert answer["count"] > 0
+    assert completion.call_count == 1
+    from backend.app.exceptions.handlers import ApiError
+    completion.side_effect = ApiError(503, "gemini_timeout", "Gemini timed out.")
+    fallback = ok(client.post(endpoint, json=question))
+    assert fallback["provider"] == "rules" and fallback["count"] == answer["count"]
+    assert "timed out" in fallback["notice"]
+    assert completion.call_count == 2
+
+
+def test_gemini_switches_authorized_live_workspaces_in_one_app(client, app, monkeypatch):
+    import networkx as nx
+    from backend.app.core.security import create_access_token
+    from backend.app.services import gemini_provider
+
+    monkeypatch.setenv("KG_GRAPH_AI_PROVIDER", "gemini")
+    monkeypatch.setenv("KG_GRAPH_AI_ENABLED", "true")
+    completion = Mock(side_effect=lambda _, payload, **kwargs: {
+        "operation": "count_entities", "label": payload["question"].split()[2]})
+    monkeypatch.setattr(gemini_provider, "complete", completion)
+    settings = app.state.config
+    other = {"Authorization": "Bearer " + create_access_token(settings, "another-user")}
+    for count, label in enumerate(("Shipment", "Appointment"), 1):
+        base = scoped(client)
+        workspace = app.state.sessions.get(UUID(base.rsplit("/", 1)[-1]))
+        graph = nx.MultiDiGraph()
+        graph.add_nodes_from((f"local-{number}", {"label": label}) for number in range(count))
+        workspace.ctx.graph = graph
+        workspace.ctx.mark_done(14)
+        endpoint = base + "/graphs/questions"
+        question = {"question": f"How many {label} entities are there?"}
+        assert client.post(endpoint, json=question, headers=other).status_code == 404
+        result = ok(client.post(endpoint, json=question))
+        assert result["provider"] == "gemini" and result["count"] == count
+        assert label not in str(completion.call_args.args[1])
+    assert completion.call_count == 2
+
+
 def test_graph_question_filters_are_literal_and_provider_failure_does_not_change_graph(client, monkeypatch):
     import networkx as nx
     from backend.app.dto.graph_questions import GraphQueryPlan
@@ -1306,6 +1405,21 @@ def test_durable_workspace_reopens_saved_progress_and_snapshot(tmp_path, monkeyp
         assert params == {key: snapshot[key] for key in ("ontology_id", "build_id")}
         assert client.get(base + "/graphs/data", params=params, headers=other).status_code == 404
         assert ok(client.get(base + "/graphs/data", params=params))["total_nodes"] == snapshot["nodes"]
+        from backend.app.services import gemini_provider
+        monkeypatch.setenv("KG_GRAPH_AI_PROVIDER", "gemini")
+        monkeypatch.setenv("KG_GRAPH_AI_ENABLED", "true")
+
+        def count_projected(_, payload, **kwargs):
+            return {"operation": "count_entities", "label": payload["question"].split()[2]}
+        completion = Mock(side_effect=count_projected)
+        monkeypatch.setattr(gemini_provider, "complete", completion)
+        question = {**params, "question": "How many Account entities are there?"}
+        assert client.post(base + "/graphs/questions", json=question, headers=other).status_code == 404
+        completion.assert_not_called()
+        answer = ok(client.post(base + "/graphs/questions", json=question))
+        assert answer["provider"] == "gemini" and answer["count"] > 0
+        assert "Account" not in str(completion.call_args.args[1])
+
         entities = base + "/graphs/entities"
         neighborhood = base + "/graphs/entity-neighborhood"
         assert {"Customer", "Account", "Bank"} <= set(ok(client.get(entities, params=params))["types"])

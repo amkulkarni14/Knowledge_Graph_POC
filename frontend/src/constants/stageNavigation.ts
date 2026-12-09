@@ -23,7 +23,7 @@ export const stageNavigation: Record<
 > = {
   1: { title: "Goal & Scope", icon: Compass },
   2: { title: "Data Sources", icon: Database },
-  3: { title: "Schema Extraction", icon: ScanSearch },
+  3: { title: "Schema Extraction & Analysis", icon: ScanSearch },
   4: { title: "Schema Analysis", icon: ChartNoAxesCombined },
   5: { title: "Ontology Studio", icon: Shapes },
   6: { title: "AI Suggestions", icon: Sparkles },

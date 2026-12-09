@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Button, TextField, MenuItem, Tabs, Tab, Alert } from "@mui/material";
 import { Maximize2 } from "lucide-react";
 import { graphsApi, ontologyApi, snapshotsApi } from "../../api/workflowApi";
-import { sessionPath } from "../../api/client";
+import { get, sessionPath } from "../../api/client";
 import { useData, useWorkspace } from "../../shared/hooks/useWorkspace";
 import { useGraphStore } from "../../app/store";
 import {
@@ -112,6 +112,18 @@ export default function ExplorerPage() {
       graphsApi.node(id, { ...selection, node_id: selected! }, signal),
     enabled && !!selected,
   );
+  const nodeProperties = detail.data?.properties as JsonObject | undefined;
+  const edgeProperties = (edge?.properties ?? edge) as JsonObject | null;
+  const evidenceId = (edge ? edgeProperties : nodeProperties)?.evidence_id;
+  const documentReference = typeof evidenceId === "string" && /^[0-9a-f]{64}:\d+$/.test(evidenceId)
+    ? evidenceId : "";
+  const documentEvidence = useData(
+    ["document-evidence", documentReference],
+    (signal) => get<{ text: string; locator: Record<string, string | number> }>(
+      sessionPath(id, "/documents/" + documentReference.replace(":", "/evidence/")), undefined, signal,
+    ),
+    !!documentReference,
+  );
   const metrics = useData(
     ["graph", "metrics", selection],
     (signal) => graphsApi.metrics(id, selection, signal),
@@ -125,9 +137,12 @@ export default function ExplorerPage() {
   const evidenceGraph = evidence?.scope === questionScope ? evidence.graph : undefined;
   const displayed = evidenceGraph ?? graph.data;
   const types = useMemo(() => [...new Set((displayed?.edges ?? []).map(relationshipType))].sort(), [displayed]);
-  const visibleGraph = useMemo(() => displayed && relationship && types.includes(relationship)
-    ? { ...displayed, edges: displayed.edges.filter((edge) => relationshipType(edge) === relationship) }
-    : displayed, [displayed, relationship, types]);
+  const visibleGraph = useMemo(() => {
+    if (!displayed || !relationship || !types.includes(relationship)) return displayed;
+    const edges = displayed.edges.filter((edge) => relationshipType(edge) === relationship);
+    const endpoints = new Set(edges.flatMap(({ source, target }) => [source, target]));
+    return { ...displayed, edges, nodes: displayed.nodes.filter(({ id }) => endpoints.has(id)) };
+  }, [displayed, relationship, types]);
   const highlightedPath = useMemo(() =>
     tab === 1 && Array.isArray(path.data?.nodes) ? path.data.nodes.map(String) : undefined, [tab, path.data]);
   const labels = Array.from(
@@ -222,6 +237,7 @@ export default function ExplorerPage() {
             select
             label="Entity label"
             value={label}
+            helperText={label ? "Choose All labels to see links to other entity types." : undefined}
             onChange={(e) => {
               setLabel(e.target.value);
               setOffset(0);
@@ -342,6 +358,14 @@ export default function ExplorerPage() {
         </Panel>
         <Panel title="Property inspector">
           <Feedback pending={detail.isFetching} error={detail.error} />
+          {documentReference && <>
+            <h3>Source evidence</h3>
+            <Feedback pending={documentEvidence.isFetching} error={documentEvidence.error} />
+            {documentEvidence.data && <>
+              <small>{Object.entries(documentEvidence.data.locator).map(([key, value]) => `${key} ${value}`).join(", ")}</small>
+              <p className="whitespace-pre-wrap break-words">{documentEvidence.data.text}</p>
+            </>}
+          </>}
           {edge ? (
             <Report value={edge} />
           ) : selected ? (

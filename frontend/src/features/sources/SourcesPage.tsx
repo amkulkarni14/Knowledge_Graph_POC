@@ -1,13 +1,16 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Autocomplete,
   Button,
+  Box,
   MenuItem,
+  Radio,
   TextField,
+  Typography,
 } from "@mui/material";
-import { Cloud, Database, FlaskConical, Upload } from "lucide-react";
+import { Cloud, Database, Files, FlaskConical, Upload } from "lucide-react";
 import { sourcesApi } from "../../api/workflowApi";
 import { useSessionStore } from "../../app/store";
 import {
@@ -35,6 +38,25 @@ import {
   UploadFields,
 } from "./ConnectionFields";
 import { SourceAssets } from "./SourceAssets";
+import DocumentSources, { useDocuments } from "./DocumentSources";
+
+const sourceTypes = [
+  {
+    id: "structured",
+    title: "Structured Data",
+    description: "Connect databases, CSV files and tabular datasets.",
+    details: "Relational databases, cloud storage and structured files.",
+    icon: Database,
+  },
+  {
+    id: "unstructured",
+    title: "Unstructured Data",
+    description: "Upload documents, reports and text files to extract knowledge.",
+    details: "PDF, DOCX, TXT, Markdown and JSON.",
+    icon: Files,
+  },
+] as const;
+type SourceType = (typeof sourceTypes)[number]["id"];
 
 const options = [
   {
@@ -136,6 +158,10 @@ function SourceConnectionPage() {
     guidedSources.candidate(id, signal),
   );
   const candidate = pending.data;
+  const documents = useDocuments(id);
+  const uploadingDocuments = useIsMutating({ mutationKey: ["documents", id, "upload"] }) > 0;
+  const changingSource = useIsMutating({ mutationKey: ["workspace-mutation", id] }) > 0;
+  const [sourceType, setSourceType] = useState<SourceType>();
   const [selection, setSelection] = useState<Selection | null>();
   const [name, setName] = useState("");
   const [configOverride, setConfig] = useState<Record<string, string>>();
@@ -199,12 +225,23 @@ function SourceConnectionPage() {
     { invalidate: false },
   );
   const disconnect = useAction(guidedSources.disconnect);
+  const cancelPending = useAction(
+    (session) => guidedSources.cancel(session, candidate!.id),
+    { invalidate: false },
+  );
   const busy =
     test.isPending ||
     locate.isPending ||
     connect.isPending ||
     disconnect.isPending;
   const configured = done.includes(2);
+  const savedMode = active.data?.mode ?? session.data?.summary?.source_type;
+  const lockedType = savedMode === "documents" ? "unstructured"
+    : restored || candidate ? "structured" : undefined;
+  const selectedType = lockedType ?? sourceType
+    ?? (documents.data?.length ? "unstructured" : "structured");
+  const loadingSource = session.isPending || active.isPending || pending.isPending
+    || (!lockedType && documents.isLoading);
   const refreshCandidate = () =>
     void client.invalidateQueries({
       queryKey: ["workspace", id, ...pendingKey],
@@ -229,8 +266,64 @@ function SourceConnectionPage() {
       <PageHeader
         eyebrow="Data & Metadata"
         title="Data Sources"
-        description="Connect a source, preview its data, and confirm the assets for this workspace."
+        description="Connect, discover and prepare your data for knowledge graph construction."
       />
+      <Panel title="Select Data Source Type">
+        <Box role="radiogroup" aria-label="Select Data Source Type"
+          sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 2 }}>
+          {sourceTypes.map(({ id, title, description, details, icon: Icon }) => {
+            const checked = selectedType === id;
+            return (
+              <Box key={id} component="label" sx={{
+                display: "flex", gap: 1.5, alignItems: "flex-start", p: 2, border: 1,
+                borderRadius: 2, borderColor: checked ? "primary.light" : "divider",
+                bgcolor: checked ? "#eff6ff" : "background.paper",
+                "&:hover": { borderColor: "primary.light" },
+                "&:focus-within": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
+              }}>
+                <Box sx={{ color: "primary.main", mt: 0.25 }}><Icon size={20} aria-hidden="true" /></Box>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography sx={{ fontWeight: 650 }}>{title}</Typography>
+                  <Typography variant="body2">{description}</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{details}</Typography>
+                </Box>
+                <Radio name="data-source-type" value={id} checked={checked}
+                  slotProps={{ input: { "aria-label": title } }}
+                  disabled={loadingSource || changingSource || uploadingDocuments || (!!lockedType && !checked)}
+                  onChange={() => setSourceType(id)} sx={{ p: 0.25 }} />
+              </Box>
+            );
+          })}
+        </Box>
+        {lockedType && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+            {lockedType === "unstructured"
+              ? "This workspace uses reviewed document claims. Use a new workspace to keep this source and its downstream results."
+              : candidate
+                ? "Confirm or cancel the pending connection before changing source types."
+                : "Disconnect the active source before changing source types. This clears downstream results."}
+          </Typography>
+        )}
+        {lockedType === "unstructured" && candidate && (
+          <Alert severity="info" sx={{ mt: 1.5 }} action={
+            <Button color="inherit" size="small" disabled={changingSource}
+              onClick={() => cancelPending.mutate(undefined, { onSuccess: refreshCandidate })}>
+              Cancel pending connection
+            </Button>
+          }>
+            A structured connection is awaiting asset selection.
+          </Alert>
+        )}
+        <Feedback pending={loadingSource} error={session.error ?? active.error ?? pending.error} />
+        <Feedback error={cancelPending.error} />
+      </Panel>
+      <div className="section-gap">
+      {!loadingSource && selectedType === "unstructured" && (
+        <DocumentSources id={id} documents={documents} canActivate={can(2)} configured={configured}
+          onDisconnect={configured && !candidate ? () => setConfirmDisconnect(true) : undefined}
+          manifest={active.data?.document_manifest as Record<string, number[]> | undefined} />
+      )}
+      {!loadingSource && selectedType === "structured" && <>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         <Panel title="Source Connection">
           <Feedback
@@ -431,6 +524,8 @@ function SourceConnectionPage() {
           />
         </div>
       )}
+      </>}
+      </div>
       <Confirm
         open={confirmDisconnect}
         title="Disconnect the active source?"

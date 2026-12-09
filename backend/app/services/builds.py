@@ -151,6 +151,9 @@ class BuildRunner:
             raise ApiError(409, "session_busy", "Wait for the current operation")
         acquired = False
         try:
+            if actor is not None and session.ctx.source_info.get("mode") == "documents":
+                raise ApiError(409, "document_publication_unavailable",
+                               "The local document pilot supports local snapshots only.")
             if graphml is None and body is not None:
                 require(session, 2, 3)
             require_build_ontology(session)

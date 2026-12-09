@@ -15,7 +15,8 @@ from backend.app.repositories.sessions import SessionRepository
 from backend.app.repositories import audit as audit_store
 from backend.app.repositories.graph_versions import recover_interrupted
 from backend.app.services.builds import BuildRunner
-from backend.app.api import auth, sessions, sources, metadata, ontology, builds, graphs, graph_versions, insights, library, audit
+from backend.app.services.documents import DocumentWorker
+from backend.app.api import auth, sessions, sources, metadata, ontology, builds, graphs, graph_versions, insights, library, audit, documents
 
 
 def create_app(config: ApiSettings | None = None):
@@ -35,6 +36,8 @@ def create_app(config: ApiSettings | None = None):
                 await asyncio.sleep(min(60, config.session_ttl_seconds))
                 await asyncio.to_thread(app.state.sessions.cleanup)
         task = asyncio.create_task(reap())
+        document_worker = DocumentWorker(config.storage_root)
+        document_worker.thread.start()
         try:
             yield
         finally:
@@ -43,6 +46,7 @@ def create_app(config: ApiSettings | None = None):
                 await task
             except asyncio.CancelledError:
                 pass
+            await asyncio.to_thread(document_worker.close)
             await asyncio.to_thread(app.state.builds.close)
             await asyncio.to_thread(app.state.sessions.close)
             await asyncio.to_thread(audit_store.record, config.storage_root,
@@ -71,7 +75,7 @@ def create_app(config: ApiSettings | None = None):
     # /login is the only public route besides /health; everything else requires a valid token.
     app.include_router(auth.router, prefix="/api/v1")
     for router in (sessions.router, sources.router, sources.manifest_router, metadata.router, ontology.router, builds.router,
-                   graphs.router, graph_versions.router, insights.router, library.router, audit.router):
+                   graphs.router, graph_versions.router, insights.router, library.router, audit.router, documents.router):
         app.include_router(router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
     return app
 

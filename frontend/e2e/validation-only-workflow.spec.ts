@@ -1,10 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type ConsoleMessage } from "@playwright/test";
 import { signIn } from "./workflow-fixtures";
 
 test("validation-only policy hides governance stages and continues to build", async ({
   page,
 }) => {
+  test.setTimeout(150000);
   test.skip(process.env.KG_WORKFLOW_POLICY !== "poc_validation_only");
+  const questionsEnabled = process.env.KG_SCOPE_BUSINESS_QUESTIONS === "true";
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   await signIn(page);
   await page
     .getByLabel("Workspace name")
@@ -61,25 +65,95 @@ test("validation-only policy hides governance stages and continues to build", as
   await navigation
     .getByRole("link", { name: "Continue to Goal & Scope" })
     .click();
-  await page.getByLabel("Project name").fill("Customer 360");
-  const input = page.getByLabel("Add custom business question");
-  await input.fill("How are customers connected to accounts?");
-  await input.press("Enter");
+  await expect(page.getByRole("heading", { name: "Define your scope" })).toBeVisible();
+  const checkScopeConsole = (message: ConsoleMessage) => {
+    if (message.type() === "error") errors.push(message.text());
+  };
+  page.on("console", checkScopeConsole);
   await page.getByRole("button", { name: "Save scope" }).click();
+  expect(await page.getByLabel("Project name").evaluate((field) =>
+    (field as HTMLInputElement).validity.valueMissing)).toBe(true);
+  await expect(navigation.getByRole("button", { name: "Continue to Schema Extraction & Analysis" })).toBeDisabled();
+  await page.getByLabel("Project name").fill("Customer 360");
+  if (questionsEnabled) {
+    await page.getByRole("button", { name: "Save scope" }).click();
+    await expect(page.getByText(/Add at least one business question and remove/)).toBeVisible();
+    const input = page.getByLabel("Add custom business question");
+    await input.fill("How are customers connected to accounts?");
+    await input.press("Enter");
+  } else {
+    await expect(page.getByRole("heading", { name: /business questions/i })).toHaveCount(0);
+    await expect(page.getByLabel("Add custom business question")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add question" })).toHaveCount(0);
+    await expect(page.getByLabel("Scope notes")).toBeVisible();
+  }
+  const savedScope = page.waitForResponse((response) =>
+    response.request().method() === "PUT" && response.url().endsWith("/scope"));
+  await page.getByRole("button", { name: "Save scope" }).click();
+  const scopeResponse = await savedScope;
+  expect(scopeResponse.ok()).toBeTruthy();
+  expect((await scopeResponse.json()).data.business_questions).toEqual(
+    questionsEnabled ? ["How are customers connected to accounts?"] : [],
+  );
+  page.off("console", checkScopeConsole);
   await navigation
-    .getByRole("link", { name: "Continue to Schema Extraction" })
+    .getByRole("link", { name: "Continue to Schema Extraction & Analysis" })
     .click();
-  await page.getByRole("button", { name: "Extract metadata" }).click();
-  await navigation
-    .getByRole("link", { name: "Continue to Schema Analysis" })
-    .click();
-  await page.getByRole("button", { name: "Analyze metadata" }).click();
+  await expect(page.getByRole("heading", { name: "Schema Extraction & Analysis" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "Schema Analysis", exact: true })).toHaveCount(0);
+  const extraction = page.getByRole("button", { name: /^Schema Extraction Inspect/ });
+  const analysis = page.getByRole("button", { name: /^Schema Analysis Review/ });
+  await expect(extraction).toHaveAttribute("aria-expanded", "false");
+  await expect(analysis).toHaveAttribute("aria-expanded", "false");
+  await expect(navigation.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/scope");
+  const stages: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/metadata\/(extract|analyze)$/.test(request.url())) {
+      stages.push(request.url().split("/").at(-1)!);
+    }
+  });
+  // Interrupt each request at the transport boundary without substituting any results.
+  await page.route("**/metadata/extract", (route) => route.abort(), { times: 1 });
+  await page.getByRole("button", { name: "Extract Metadata & Schema Analysis" }).click();
+  await expect(extraction).toContainText("Failed");
+  expect(stages).toEqual(["extract"]);
+  await expect(navigation.getByRole("button", { name: "Continue to Ontology Studio" })).toBeDisabled();
+  await page.route("**/metadata/analyze", (route) => route.abort(), { times: 1 });
+  await page.getByRole("button", { name: "Retry Metadata Extraction" }).click();
+  await expect(extraction).toContainText("Completed");
+  await expect(analysis).toContainText("Failed");
+  await expect(page.getByRole("heading", { name: "Source tables" })).toBeVisible();
+  await expect(navigation.getByRole("button", { name: "Continue to Ontology Studio" })).toBeDisabled();
+  await page.getByRole("button", { name: "Retry Schema Analysis" }).click();
+  await expect(analysis).toContainText("Completed");
+  await expect(page.getByLabel("Workflow progress")).toContainText("4 of 13 stages completed (31%)");
+  await expect(sidebar.getByRole("link", { name: "Schema Extraction & Analysis" })
+    .getByLabel("Completed")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Relationship candidates", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Qualified table")).toBeEnabled();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.screenshot({ path: test.info().outputPath("schema-expanded.png"), fullPage: true });
+  await extraction.click();
+  await analysis.click();
+  await expect(extraction).toHaveAttribute("aria-expanded", "false");
+  await expect(analysis).toHaveAttribute("aria-expanded", "false");
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.screenshot({ path: test.info().outputPath("schema-collapsed.png"), fullPage: true });
+  expect(stages).toEqual(["extract", "extract", "analyze", "analyze"]);
+  const workspace = new URL(page.url()).searchParams.get("workspace");
+  await page.goto(`/analysis?workspace=${workspace}`);
+  await expect(page).toHaveURL(/\/metadata\?/);
+  await expect(analysis).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("heading", { name: "Relationship candidates", exact: true })).toBeVisible();
+  await expect(page.getByText("N:1 foreign key", { exact: true }).first()).toBeVisible();
+  expect(stages).toEqual(["extract", "extract", "analyze", "analyze"]);
   await navigation
     .getByRole("link", { name: "Continue to Ontology Studio" })
     .click();
   const ontologyName = page.getByRole("textbox", { name: "Ontology Name" });
   await ontologyName.fill("Customer 360 Ontology");
   await page.getByRole("button", { name: "Create draft" }).click();
+  await expect(page.getByRole("button", { name: "Create draft" })).toHaveCount(0);
   await expect(ontologyName).toHaveValue("Customer 360 Ontology");
   await ontologyName.fill("   ");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -101,7 +175,7 @@ test("validation-only policy hides governance stages and continues to build", as
     ["/repository", "/validation"],
   ]) {
     await sidebar
-      .getByRole("link", { name: "Schema Analysis", exact: true })
+      .getByRole("link", { name: "Schema Extraction & Analysis", exact: true })
       .click();
     await expect(
       navigation.getByRole("link", { name: "Continue to Ontology Studio" }),
@@ -165,9 +239,8 @@ test("validation-only policy hides governance stages and continues to build", as
   await navigation.getByRole("link", { name: "Back", exact: true }).click();
   await ontologyName.fill("  Retail Customer Ontology  ");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Retail Customer Ontology" }),
-  ).toBeVisible();
+  await expect(ontologyName).toHaveValue("Retail Customer Ontology");
+  await expect(page.getByText("Ontology draft saved.")).toBeVisible();
   await page.reload();
   await page
     .getByRole("link", { name: /Validation-only browser workspace/ })
@@ -186,4 +259,5 @@ test("validation-only policy hides governance stages and continues to build", as
   await expect(
     navigation.getByRole("link", { name: "Continue to Graph Build Manager" }),
   ).toBeVisible();
+  expect(errors).toEqual([]);
 });

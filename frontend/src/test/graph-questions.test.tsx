@@ -11,6 +11,8 @@ vi.mock("../api/client", () => ({
 }));
 
 it.each([
+  ["gemini", true, "gemini", null],
+  ["gemini", true, "rules", "Gemini timed out. Using predefined graph questions."],
   ["groq", true, "groq", null],
   ["ollama", true, "ollama", null],
   ["rules", true, "rules", null],
@@ -19,13 +21,13 @@ it.each([
 ] as const)("shows the configured %s provider and the actual %s result", async (provider, ready, actual, notice) => {
   const suggestion = "How many Account entities are there?";
   vi.mocked(get).mockImplementation(async (path) => path.endsWith("/provider")
-    ? { provider, ready, fallback: provider === "ollama",
+    ? { provider, ready, fallback: provider === "ollama" || provider === "gemini",
         model: provider === "enterprise_llm" ? "qwen3.8-27b" : undefined,
         message: ready ? null : "Cannot reach Ollama." }
     : [suggestion]);
   vi.mocked(api.post).mockResolvedValue({
     data: { data: { provider: actual, notice, count: 1, plan: { operation: "count_entities" },
-      model: actual === "enterprise_llm" ? "qwen3.8-27b" : undefined,
+      model: actual === "enterprise_llm" ? "qwen3.8-27b" : actual === "gemini" ? "gemini-test" : undefined,
       explanation: "1 matching entity.", explanation_source: "calculated", rows: [{ entity: "Account:1" }],
       graph: { nodes: [{ id: "Account:1", properties: { label: "Account" } }], edges: [] }, followups: [] } },
   });
@@ -43,8 +45,11 @@ it.each([
     expect(screen.getByRole("combobox", { name: "Model mode" })).toBeVisible();
     expect(await screen.findByText("Answered by enterprise_llm (qwen3.8-27b).")).toBeVisible();
     expect(api.post).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ mode: "auto" }), expect.anything());
+  } else if (actual === "gemini") {
+    expect(await screen.findByText("Answered by Gemini (gemini-test).")).toBeVisible();
   } else {
     expect(await screen.findByText("Answered by " + actual + ".")).toBeVisible();
+    expect(screen.queryByText(/Answered by Gemini/)).not.toBeInTheDocument();
   }
   if (notice) expect(screen.getByText(notice)).toBeVisible();
 });

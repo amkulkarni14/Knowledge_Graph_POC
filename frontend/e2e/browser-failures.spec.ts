@@ -44,7 +44,7 @@ test("scope form validation, route guard, and multiple CSV upload use the live b
   await page.getByLabel("Project name").fill("CSV files");
   const saveScope = page.getByRole("button", { name: "Save scope" });
   const next = page.getByRole("button", {
-    name: "Continue to Schema Extraction",
+    name: "Continue to Schema Extraction & Analysis",
   });
   await saveScope.click();
   await expect(
@@ -163,7 +163,7 @@ test("scope form validation, route guard, and multiple CSV upload use the live b
   await expect(page.getByText("Active", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Goal & Scope", exact: true }).click();
   await expect(
-    page.getByRole("link", { name: "Continue to Schema Extraction" }),
+    page.getByRole("link", { name: "Continue to Schema Extraction & Analysis" }),
   ).toBeVisible();
   await page
     .getByLabel("Add custom business question")
@@ -173,7 +173,7 @@ test("scope form validation, route guard, and multiple CSV upload use the live b
   await expect(next).toBeDisabled();
   await saveScope.click();
   await expect(
-    page.getByRole("link", { name: "Continue to Schema Extraction" }),
+    page.getByRole("link", { name: "Continue to Schema Extraction & Analysis" }),
   ).toBeVisible();
 
   await picker.hover();

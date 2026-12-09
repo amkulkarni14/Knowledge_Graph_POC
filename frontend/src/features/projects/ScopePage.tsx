@@ -28,32 +28,34 @@ import {
 } from "../../shared/hooks/useWorkspace";
 import { Feedback, PageHeader, Panel } from "../../shared/ui/WorkspaceUi";
 import type { Schema } from "../../types/common.types";
+const businessQuestionsSchema = z.array(
+  z.object({
+    id: z.string(),
+    text: z.string(),
+    category: z.string().optional(),
+    source: z.enum(["predefined", "custom"]),
+  }),
+);
 const workspaceScopeSchema = scopeSchema.extend({
-  business_questions: z
-    .array(
-      z.object({
-        id: z.string(),
-        text: z.string(),
-        category: z.string().optional(),
-        source: z.enum(["predefined", "custom"]),
-      }),
+  business_questions: businessQuestionsSchema,
+});
+const requiredQuestionsScopeSchema = workspaceScopeSchema.extend({
+  business_questions: businessQuestionsSchema.superRefine((questions, context) => {
+    let message: string | undefined;
+    const keys = questions.map(({ text }) => questionKey(text));
+    if (!questions.length || keys.some((key) => !key))
+      message =
+        "Add at least one business question and remove any empty questions.";
+    else if (questions.length > questionLimit)
+      message = `Select up to ${questionLimit} business questions.`;
+    else if (
+      questions.some(({ text }) => Array.from(text).length > questionLength)
     )
-    .superRefine((questions, context) => {
-      let message: string | undefined;
-      const keys = questions.map(({ text }) => questionKey(text));
-      if (!questions.length || keys.some((key) => !key))
-        message =
-          "Add at least one business question and remove any empty questions.";
-      else if (questions.length > questionLimit)
-        message = `Select up to ${questionLimit} business questions.`;
-      else if (
-        questions.some(({ text }) => Array.from(text).length > questionLength)
-      )
-        message = `Each business question must be ${questionLength} characters or fewer.`;
-      else if (new Set(keys).size !== keys.length)
-        message = "Remove duplicate business questions.";
-      if (message) context.addIssue({ code: "custom", message });
-    }),
+      message = `Each business question must be ${questionLength} characters or fewer.`;
+    else if (new Set(keys).size !== keys.length)
+      message = "Remove duplicate business questions.";
+    if (message) context.addIssue({ code: "custom", message });
+  }),
 });
 type WorkspaceScopeValues = z.infer<typeof workspaceScopeSchema>;
 
@@ -70,8 +72,10 @@ function workspaceScopeValues(
 
 function ScopeForm({
   scope,
+  questionsEnabled,
 }: {
   scope: Schema<"ScopeRequest"> | null | undefined;
+  questionsEnabled: boolean;
 }) {
   const domains = useDomains();
   const { session } = useWorkspace();
@@ -88,7 +92,7 @@ function ScopeForm({
     reset,
     setValue,
   } = useForm<WorkspaceScopeValues>({
-    resolver: zodResolver(workspaceScopeSchema),
+    resolver: zodResolver(questionsEnabled ? requiredQuestionsScopeSchema : workspaceScopeSchema),
     defaultValues: workspaceScopeValues(scope),
   });
   const [tables, columns, sensitive] = useWatch({
@@ -107,7 +111,9 @@ function ScopeForm({
       id,
       { ...scopePayload({
         ...values,
-        business_questions: values.business_questions.map(({ text }) => text),
+        business_questions: questionsEnabled
+          ? values.business_questions.map(({ text }) => text)
+          : scope?.business_questions ?? [],
       }), ...(domainId ? { domain_id: domainId } : {}) },
     );
   });
@@ -163,7 +169,7 @@ function ScopeForm({
             onChange={(name, value) => setValue(name, value, { shouldDirty: true })}
             disabled={save.isPending}
           />}
-          businessQuestions={
+          businessQuestions={questionsEnabled ? (
             <Controller
               name="business_questions"
               control={control}
@@ -180,7 +186,7 @@ function ScopeForm({
                 />
               )}
             />
-          }
+          ) : null}
         />
       </fieldset>
       <div className="toolbar">
@@ -209,11 +215,17 @@ function ScopeForm({
   );
 }
 export default function ScopePage() {
-  const { id } = useWorkspace();
-  return <WorkspaceScope key={id} id={id} />;
+  const { id, workflow } = useWorkspace();
+  return <WorkspaceScope key={id} id={id}
+    questionsEnabled={workflow.scopeBusinessQuestionsEnabled}
+    workflowLoading={workflow.query.isPending} />;
 }
 
-function WorkspaceScope({ id }: { id: string }) {
+function WorkspaceScope({ id, questionsEnabled, workflowLoading }: {
+  id: string;
+  questionsEnabled: boolean;
+  workflowLoading: boolean;
+}) {
   const data = useData(["scope"], (signal) => scopeApi.read(id, signal));
   const [loaded, setLoaded] = useState<
     Schema<"ScopeRequest"> | null | undefined
@@ -226,11 +238,13 @@ function WorkspaceScope({ id }: { id: string }) {
       <PageHeader
         eyebrow="Data & Metadata"
         title="Define your scope"
-        description="Describe the questions your graph should answer and identify the data that belongs in this workspace."
+        description={questionsEnabled
+          ? "Describe the questions your graph should answer and identify the data that belongs in this workspace."
+          : "Identify the data that belongs in this workspace."}
       />
       <Panel title="Project scope">
-        <Feedback pending={data.isLoading} error={data.error} />
-        {loaded !== undefined && <ScopeForm key={id} scope={loaded} />}
+        <Feedback pending={data.isLoading || workflowLoading} error={data.error} />
+        {loaded !== undefined && !workflowLoading && <ScopeForm scope={loaded} questionsEnabled={questionsEnabled} />}
       </Panel>
     </>
   );

@@ -14,6 +14,16 @@ api.interceptors.request.use((config) => {
   if (token) config.headers.set("Authorization", `Bearer ${token}`);
   return config;
 });
+// These AI routes may wait through the Gemini budget and local graph processing.
+api.interceptors.request.use((config) => {
+  if (
+    config.method === "post" &&
+    /^\/(?:sessions\/[^/]+\/stage-advice\/[^/?]+|graph-projects\/[^/]+\/versions\/[^/]+\/(?:query-draft|graph-rag|investigate))$/.test(config.url ?? "")
+  ) {
+    config.timeout = 120000;
+  }
+  return config;
+});
 // The existing backend locks reads as well as mutations. Queue per session;
 // lock-free status/events/session views remain available during background builds.
 const tails = new Map<string, Promise<void>>();

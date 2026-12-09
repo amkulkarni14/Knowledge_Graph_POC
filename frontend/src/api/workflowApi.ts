@@ -50,6 +50,8 @@ export const metadataApi = {
   analyze: (id: string) => send<JsonObject>("POST", p(id, "/metadata/analyze")),
   analysis: (id: string, signal?: AbortSignal) =>
     get<JsonObject[]>(p(id, "/metadata/analysis"), undefined, signal),
+  relationships: (id: string, signal?: AbortSignal) =>
+    get<JsonObject[]>(p(id, "/metadata/analysis/relationships"), undefined, signal),
 };
 export const ontologyApi = {
   designer: (id: string, signal?: AbortSignal) =>

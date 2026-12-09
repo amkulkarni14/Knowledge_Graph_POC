@@ -76,6 +76,9 @@ def question_suggestions(session: CurrentSession, ontology_id: Identifier | None
 
 @router.get("/questions/provider", response_model=Result[dict])
 def question_provider(session: CurrentSession):
+    if session.ctx.source_info.get("mode") == "documents":
+        return {"data": {"provider": "rules", "ready": True, "fallback": False,
+                         "message": "Document questions are processed locally."}}
     return {"data": questions.availability(session.id)}
 
 
@@ -86,13 +89,21 @@ def ask_graph(body: GraphQuestionRequest, session: CurrentSession):
     try:
         with operation(session):
             graph = service.select_graph(session, body.ontology_id, body.build_id)
-            schema = questions.graph_schema(session, graph, include_properties=body.ontology_id is None)
-        plan, name, model, notice, complete = questions.choose_plan(body, schema, session.id)
+            schema = questions.graph_schema(
+                session, graph, include_properties=body.ontology_id is None or questions.gemini_provider.selected())
+        plan, name, model, notice, complete = questions.choose_plan(
+            body, schema, session.id, local_only=bool(graph.graph.get("local_documents")), graph=graph)
         with operation(session):
             if body.ontology_id is None and session.ctx.graph is not graph:
                 raise ApiError(409, "graph_changed", "The workspace graph changed. Ask your question again.")
             result = questions.execute(graph, plan, schema)
-        if complete and plan.operation not in {"path", "insights"}:
+            result["retrieval_engine"] = (
+                "networkx_snapshot" if body.ontology_id is not None or body.build_id is not None
+                else "networkx_draft"
+            )
+        if name == "gemini":
+            result = questions.graphrag_answer(body.question, result)
+        if complete and plan.operation not in {"path", "insights", "analytics"}:
             result = questions.explain(result, complete)
         return {"data": {**result, "provider": name, "model": model, "notice": notice}}
     finally:

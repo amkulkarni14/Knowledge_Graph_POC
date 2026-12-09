@@ -50,8 +50,8 @@ def scope_for_source(project: str, filenames: list[str] | None = None) -> ScopeS
         later_list=[f"Files: {', '.join(filenames)}"] if filenames else [])
 
 
-def run(ctx: PipelineContext, scope: ScopeSheet) -> ScopeSheet:
-    if not scope.business_questions:
+def run(ctx: PipelineContext, scope: ScopeSheet, *, require_business_questions: bool = True) -> ScopeSheet:
+    if require_business_questions and not scope.business_questions:
         raise ValueError("at least one business question is required")
     ctx.invalidate_from(1)
     ctx.scope = scope

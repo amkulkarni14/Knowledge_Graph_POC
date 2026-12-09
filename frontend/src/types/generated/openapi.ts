@@ -598,6 +598,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{session_id}/metadata/analysis/relationships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Relationships */
+        get: operations["relationships_api_v1_sessions__session_id__metadata_analysis_relationships_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{session_id}/metadata/analysis": {
         parameters: {
             query?: never;
@@ -1970,6 +1987,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{session_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Documents */
+        get: operations["list_documents_api_v1_sessions__session_id__documents_get"];
+        put?: never;
+        /** Upload */
+        post: operations["upload_api_v1_sessions__session_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/documents/{identity}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview */
+        get: operations["preview_api_v1_sessions__session_id__documents__identity__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/documents/{identity}/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Claims */
+        get: operations["claims_api_v1_sessions__session_id__documents__identity__claims_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/documents/{identity}/evidence/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evidence */
+        get: operations["evidence_api_v1_sessions__session_id__documents__identity__evidence__index__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/documents/{identity}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel */
+        post: operations["cancel_api_v1_sessions__session_id__documents__identity__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/documents/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate */
+        post: operations["activate_api_v1_sessions__session_id__documents_activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2413,6 +2533,13 @@ export interface components {
             /** Revision */
             revision: string;
         };
+        /** DocumentSelection */
+        DocumentSelection: {
+            /** Claims */
+            claims: {
+                [key: string]: number[];
+            };
+        };
         /** DomainRequest */
         DomainRequest: {
             /** Project */
@@ -2487,7 +2614,7 @@ export interface components {
              * Explanation Source
              * @enum {string}
              */
-            explanation_source: "ai_evidence_selection" | "calculated";
+            explanation_source: "ai_evidence_selection" | "calculated" | "gemini_graphrag";
             graph: components["schemas"]["GraphView"];
             /** Rows */
             rows: {
@@ -2500,11 +2627,20 @@ export interface components {
              * @default groq
              * @enum {string}
              */
-            provider: "groq" | "ollama" | "rules" | "enterprise_llm";
+            provider: "gemini" | "groq" | "ollama" | "rules" | "enterprise_llm";
             /** Model */
             model?: string | null;
             /** Notice */
             notice?: string | null;
+            insights: string[];
+            graphrag?: {
+                grounded?: boolean;
+                retrieved_rows?: number;
+                provider?: string;
+                model?: string;
+                fallback?: string;
+            } | null;
+            retrieval_engine: "networkx_draft" | "networkx_snapshot" | "neo4j_text2cypher";
         };
         /** GraphEdge */
         GraphEdge: {
@@ -2534,7 +2670,7 @@ export interface components {
              * Operation
              * @enum {string}
              */
-            operation: "entities" | "relationships" | "count_entities" | "count_relationships" | "path" | "insights" | "clarify";
+            operation: "entities" | "relationships" | "count_entities" | "count_relationships" | "path" | "insights" | "clarify" | "analytics";
             /** Label */
             label?: string | null;
             /** Relationship */
@@ -2549,6 +2685,64 @@ export interface components {
             source_id?: string | null;
             /** Target Id */
             target_id?: string | null;
+            analytics?: components["schemas"]["GraphAnalytics"] | null;
+        };
+        GraphAnalytics: {
+            /** Steps */
+            steps?: components["schemas"]["TraversalStep"][];
+            /** Filters */
+            filters?: components["schemas"]["QueryFilter"][];
+            /**
+             * Measure
+             * @enum {string}
+             */
+            measure: "count_distinct" | "sum" | "average" | "min" | "max";
+            /** Position */
+            position: number;
+            /** Property */
+            property?: string | null;
+            group_by?: components["schemas"]["QueryField"] | null;
+            /**
+             * Order
+             * @default desc
+             * @enum {string}
+             */
+            order: "asc" | "desc";
+            /**
+             * Limit
+             * @default 10
+             */
+            limit: number;
+        };
+        QueryField: {
+            /** Position */
+            position: number;
+            /** Property */
+            property: string;
+        };
+        QueryFilter: {
+            /** Position */
+            position: number;
+            /** Property */
+            property: string;
+            /**
+             * Comparison
+             * @enum {string}
+             */
+            comparison: "equals" | "contains" | "gt" | "gte" | "lt" | "lte";
+            /** Literal */
+            literal: string;
+        };
+        TraversalStep: {
+            /** Relationship */
+            relationship: string;
+            /** Label */
+            label: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "out" | "in";
         };
         /** GraphQuestion */
         GraphQuestion: {
@@ -3311,6 +3505,12 @@ export interface components {
              * @enum {string}
              */
             mode: "ai" | "guide";
+            /**
+             * Provider
+             * @default rules
+             * @enum {string}
+             */
+            provider: "gemini" | "groq" | "rules";
             /** Suggestions */
             suggestions: string[];
             /** Facts */
@@ -4719,6 +4919,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Result_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    relationships_api_v1_sessions__session_id__metadata_analysis_relationships_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_list_dict__"];
                 };
             };
             /** @description Validation Error */
@@ -7888,6 +8119,238 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_documents_api_v1_sessions__session_id__documents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_list_dict__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_api_v1_sessions__session_id__documents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_list_dict__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_v1_sessions__session_id__documents__identity__preview_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                identity: string;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claims_api_v1_sessions__session_id__documents__identity__claims_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                identity: string;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evidence_api_v1_sessions__session_id__documents__identity__evidence__index__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity: string;
+                index: number;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_api_v1_sessions__session_id__documents__identity__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity: string;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_api_v1_sessions__session_id__documents_activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result_dict_"];
                 };
             };
             /** @description Validation Error */

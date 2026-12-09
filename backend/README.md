@@ -283,3 +283,51 @@ can also be selected directly with `rules`.
 
 Deploy the updated frontend and backend images with the existing Compose configuration
 after deployment approval. No database migration is needed.
+
+### Gemini graph AI
+
+Set `KG_GRAPH_AI_ENABLED=true`, `KG_GRAPH_AI_PROVIDER=gemini`,
+`KG_GRAPH_AI_MODEL=gemini-3.5-flash-lite` and `GEMINI_API_KEY` in the ignored backend
+environment file. Docker Compose reads these settings from `docker/.env`;
+the key is injected at container runtime. For local development, use the
+ignored root `.env`. Gemini model availability is checked with the configured key
+by the graph-question provider status endpoint.
+
+The authenticated request selects the workspace, snapshot, or published version.
+Gemini receives a request-local aliased schema and a question rendered from a
+fixed vocabulary, schema aliases, and opaque filter aliases. Raw schema names,
+filter values, graph evidence and conversation history stay in the backend.
+Unsupported or sensitive questions use local rules or return clarification.
+Paths with literal node IDs and published evidence summaries run locally.
+Groq and Ollama remain available for explicit alternate configuration.
+
+### Local document pilot
+
+Open **Data Sources → Local documents** in a new workspace. Upload up to five
+files at once, with a 2 MiB limit per file and up to 20 distinct documents per
+workspace. The pilot supports text PDF, DOCX, UTF-8 TXT and Markdown, and JSON.
+Scanned PDFs report **Needs OCR**. DOCX table previews show row and column
+locators. PDF text has page locators.
+
+For a synthetic text fixture, use `Asset A1 belongs to Team T1.`. A JSON fixture
+can use `{"asset":"A2","team":"T1"}` at the root or nested inside a record or
+array. Open the parsed preview, review the cited claims, and choose
+**Use reviewed claims as source**. Continue through Scope, Schema Extraction,
+Schema Analysis, the schema-derived draft in Ontology Studio, and the existing
+validation and build stages. Governed mode still requires review and approval.
+Use **Skip AI suggestions** in governed mode for this local source.
+
+Save a local snapshot to keep the graph accessible after reopening. The graph
+inspector can resolve evidence IDs back to parsed source locations. To rebuild
+after a restart, reopen Sources and reconnect the saved claim selection.
+The pilot uses a fixed extraction grammar and exact identifiers. Documents and
+their extracted claims are processed locally, and graph questions for these
+graphs use rules. External extraction, OCR processing, hybrid source builds,
+and Neo4j publication are outside the pilot.
+
+The single API process runs a bounded local document worker. Its job state,
+originals and parsed artifacts are stored in a separate SQLite database under
+the workspace storage root. A processing lease expires after an interrupted
+worker, allowing the same persisted job to resume. Back up this database with
+workspace storage. Source evidence is available only through the authenticated
+workspace APIs.

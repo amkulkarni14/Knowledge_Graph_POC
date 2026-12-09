@@ -3,6 +3,7 @@ import { Accordion, AccordionDetails, AccordionSummary, Alert, Button, Chip, Lin
 import { ArrowRight, Check, ChevronDown } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
+import type { ReactNode } from "react";
 import { sessionsApi } from "../../api/sessionsApi";
 import { graphsApi, sourcesApi } from "../../api/workflowApi";
 import { useSavedOntologies } from "../../api/libraryApi";
@@ -17,8 +18,7 @@ import { activeJobs, activateWorkspace, lastStage, progress, RecentActivity, wor
 const descriptions: Record<number, string> = {
   1: "Define the business questions and data in scope.",
   2: "Connect a source and confirm its assets.",
-  3: "Extract tables, columns, and keys.",
-  4: "Review table roles and candidate relationships.",
+  3: "Extract metadata and review candidate relationships.",
   5: "Map source tables to entities and relationships.",
   6: "Generate ontology suggestions.", 7: "Review ontology mappings.",
   8: "Check ontology structure and mappings.", 9: "Manage ontology versions.",
@@ -31,10 +31,10 @@ const descriptions: Record<number, string> = {
 
 export default function WorkspaceOverviewRoute() {
   const { workspaceId = "" } = useParams();
-  return <RestoreWorkspace key={workspaceId} requested={workspaceId} />;
+  return <RestoreWorkspace key={workspaceId} requested={workspaceId}><WorkspaceOverview /></RestoreWorkspace>;
 }
 
-function RestoreWorkspace({ requested }: { requested: string }) {
+export function RestoreWorkspace({ requested, children }: { requested: string; children: ReactNode }) {
   const active = useSessionStore((state) => state.id);
   const client = useQueryClient();
   const restored = useQuery({
@@ -44,7 +44,7 @@ function RestoreWorkspace({ requested }: { requested: string }) {
   useEffect(() => {
     if (active !== requested && restored.data?.id === requested) activateWorkspace(client, restored.data);
   }, [active, requested, client, restored.data]);
-  if (active === requested) return <WorkspaceOverview />;
+  if (active === requested) return children;
   return <Panel title="Workspace Overview">
     <Feedback pending={restored.isPending || restored.isFetching} error={restored.error} />
     {restored.isError && <Button component={Link} to="/">Back to Home</Button>}
@@ -85,7 +85,8 @@ function WorkspaceOverview() {
       description={`${state} · Last completed: ${lastStage(workspace, workflow.order)} · Updated: ${workspaceDate(workspace.updated_at)} · ${sourceLabel}`}
       action={<div className="toolbar">
         {graph && <Button variant="contained" component={Link} to={explorePath}>Explore Knowledge Graph</Button>}
-        {nextStage && !busy && <Button variant={graph ? "outlined" : "contained"} component={Link} to={stageRoutes[nextStage]}>
+        {nextStage && !busy && <Button variant={graph ? "outlined" : "contained"} component={Link}
+          to={nextStage === 4 ? "/metadata?section=analysis" : stageRoutes[nextStage]}>
           {started ? "Continue Workflow" : "Start Workflow"}
         </Button>}
       </div>} />
@@ -124,10 +125,11 @@ function WorkspaceOverview() {
             </AccordionSummary>
             <AccordionDetails>
               <div className="workflow-list">
-                {numbers.map((stage) => {
+                {numbers.filter((stage) => stage !== 4).map((stage) => {
                   const item = stageNavigation[stage];
                   if (!item) return null;
-                  const complete = done.includes(stage), permitted = complete || can(stage);
+                  const complete = done.includes(stage) && (stage !== 3 || done.includes(4));
+                  const permitted = complete || can(stage) || (stage === 3 && done.includes(3));
                   const outcome = jobSteps.find((step) => step.stage === stage)?.status;
                   const stageState = stage === activeStage ? "Running" : outcome === "failed" ? "Failed" :
                     outcome === "interrupted" ? "Interrupted" : complete ? "Completed" : permitted ? "Pending" : "Waiting";
@@ -168,8 +170,8 @@ function WorkspaceOverview() {
             <div className="report-row"><span>Graph relationships</span><strong>{readiness.data?.edges}</strong></div></>}
           <div className="report-row"><span>Data quality</span><strong>{done.includes(12) ? "Completed" :
             jobSteps.some((step) => step.stage === 12 && step.status === "failed") ? "Failed" : "No current result"}</strong></div>
-          {can(4) && <Button component={Link} to="/analysis">View Schema Analysis</Button>}
-          {!can(4) && can(3) && <Button component={Link} to="/metadata">Open Schema Extraction</Button>}
+          {(can(3) || done.includes(3)) && <Button component={Link}
+            to={done.includes(4) ? "/metadata?section=analysis" : "/metadata"}>Open Schema Extraction &amp; Analysis</Button>}
         </Panel>
         <Panel title="Created Ontologies" action={(can(5) || done.includes(5)) && <Button component={Link} to="/ontology">Open Ontology Studio</Button>}>
           <Feedback pending={ontologies.isLoading} error={ontologies.error} />

@@ -1,0 +1,13 @@
+# Opt in locally with COMPOSE_FILE and KG_GEMINI_CA_BUNDLE in docker/.env.
+# The bundle must contain the public trust roots plus the approved local CA.
+services:
+  backend:
+    environment:
+      SSL_CERT_FILE: /run/kg-ca/ca-bundle.pem
+    volumes:
+      - type: bind
+        source: ${KG_GEMINI_CA_BUNDLE:?Set KG_GEMINI_CA_BUNDLE to the combined PEM bundle}
+        target: /run/kg-ca/ca-bundle.pem
+        read_only: true
+        bind:
+          create_host_path: false

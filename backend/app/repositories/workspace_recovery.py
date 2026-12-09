@@ -91,6 +91,8 @@ def checkpoint(session):
     ctx = session.ctx
     source = ctx.source_info
     source_hint = {key: source[key] for key in ("mode", "assets") if key in source}
+    if source.get("mode") == "documents":
+        source_hint["document_manifest"] = source["document_manifest"]
     if source_hint:
         source_hint["credential_reference"] = None  # No credential vault is configured.
     evidence = set(ctx.completed)

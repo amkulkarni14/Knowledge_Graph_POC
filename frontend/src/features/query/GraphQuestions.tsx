@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Alert, Button, MenuItem, TextField } from "@mui/material";
 import { create } from "zustand";
@@ -115,10 +115,14 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
           {answer && (
             <div className="form-stack" aria-live="polite">
               <h2>Query insights</h2>
-              <p className="muted">Answered by {answer.provider ?? "groq"}{answer.model ? ` (${answer.model})` : ""}.</p>
+              <p className="muted">Answered by {answer.graphrag?.grounded
+                ? "Gemini GraphRAG" : answer.provider === "rules" && answer.plan.operation === "analytics"
+                ? "local graph query" : answer.provider === "gemini" ? "Gemini" : answer.provider ?? "groq"}{answer.model ? ` (${answer.model})` : ""}.</p>
+              <p className="muted">Retrieved with {answer.retrieval_engine.replaceAll("_", " ")}.</p>
               {answer.notice && <Alert severity="info">{answer.notice}</Alert>}
               {answer.plan.operation === "clarify" ? <Alert severity="info">{answer.explanation}</Alert> : <>
                 <p>{answer.explanation}</p>
+                {answer.insights?.length > 0 && <ul>{answer.insights.map((insight) => <li key={insight}>{insight}</li>)}</ul>}
                 <p className="muted">{answer.explanation_source === "ai_evidence_selection" ? "AI-selected verified facts" : "Calculated from graph results"}</p>
                 {answer.rows.length ? <>
                   {answer.graph.nodes.length > 0 && <Button size="small" onClick={() => showGraph(answer.graph)}>Show evidence in graph</Button>}
@@ -127,7 +131,7 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
                     <Bars rows={[...counts].map(([label, records]) => ({ label, records }))} />
                   </>}
                   <DataTable rows={answer.rows} />
-                  {!["path", "insights"].includes(answer.plan.operation) && answer.count > answer.rows.length &&
+                  {!["path", "insights", "analytics"].includes(answer.plan.operation) && answer.count > answer.rows.length &&
                     <p className="muted">Showing the first {answer.rows.length} matches.</p>}
                 </> : <Alert severity="info">The query returned no matches.</Alert>}
                 <details>

@@ -23,6 +23,7 @@ export function activeWorkflow(stages: Stage[] = []) {
     requires: (stage: number) =>
       byId.get(stage)?.prerequisites ?? prerequisites[stage] ?? [],
     validationOnly: stages.length > 0 && !byId.has(9),
+    scopeBusinessQuestionsEnabled: byId.get(1)?.business_questions_enabled ?? true,
   };
 }
 

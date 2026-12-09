@@ -198,7 +198,7 @@ def _metadata(kind, data):
         result["column_count"] = sum(len(item.get("columns", {})) for item in data["tables"].values())
         result["primary_key_count"] = sum(bool(item.get("primary_key")) for item in data["tables"].values())
         result["foreign_key_count"] = sum(len(item.get("foreign_keys", [])) for item in data["tables"].values())
-    if data.get("provider") in ("ollama", "groq", "rules"):
+    if data.get("provider") in ("gemini", "ollama", "groq", "rules", "enterprise_llm"):
         result["provider"] = data["provider"]
         result["provider_fallback"] = data["provider"] == "rules" and bool(data.get("notice"))
     if kind.startswith("source.") and data.get("source"):

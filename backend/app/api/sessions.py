@@ -18,7 +18,12 @@ router = APIRouter(route_class=AuditRoute, tags=["sessions"])
 
 @router.get("/stages", response_model=Result[list[dict]])
 def stages(request: Request):
-    return {"data": active_stages(request.app.state.config.workflow_policy)}
+    config = request.app.state.config
+    stages = active_stages(config.workflow_policy)
+    for stage in stages:
+        if stage["no"] == 1:
+            stage["business_questions_enabled"] = config.scope_business_questions_enabled
+    return {"data": stages}
 
 
 @router.post("/sessions", status_code=201, response_model=Result[SessionView])
@@ -88,12 +93,20 @@ def close(session: CurrentSession, request: Request):
 
 
 @router.put("/sessions/{session_id}/scope", response_model=Result[dict])
-def scope(body: ScopeRequest, session: CurrentSession):
+def scope(body: ScopeRequest, session: CurrentSession, request: Request):
+    required = request.app.state.config.scope_business_questions_enabled
+    if required and not body.business_questions:
+        raise ApiError(422, "validation_error", "Request validation failed",
+                       [{"location": ["body", "business_questions"], "type": "too_short"}])
     with operation(session):
         domain_id = str(body.domain_id) if body.domain_id else None
         if domain_id and not any(row["id"] == domain_id for row in list_domains(session.root.parent, session.owner)):
             raise ApiError(404, "domain_not_found", "Domain was not found for this account")
-        result = execute(session, 1, scope_run, scope=body.domain()).model_dump(mode="json")
+        proposed = body.domain()
+        if not required and not proposed.business_questions and session.ctx.scope:
+            proposed.business_questions = list(session.ctx.scope.business_questions)
+        result = execute(session, 1, scope_run, scope=proposed,
+                         require_business_questions=required).model_dump(mode="json")
         session.domain_id = domain_id
         return {"data": result}
 
@@ -118,4 +131,5 @@ def advice(stage: int, body: StageAdviceRequest, session: CurrentSession):
     with operation(session):
         require_enabled(session, stage)
         facts = stage_advice.context_for(session, stage)
-    return {"data": stage_advice.advise(stage, facts, body.question)}
+        local_only = session.ctx.source_info.get("mode") == "documents"
+    return {"data": stage_advice.advise(stage, facts, body.question, local_only=local_only)}

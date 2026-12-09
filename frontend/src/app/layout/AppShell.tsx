@@ -117,7 +117,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     const Icon = item.icon;
     const done = session.data?.completed_stages ?? [];
     const outcome = steps?.find((step) => step.stage === stage)?.status;
-    const complete = outcome ? outcome === "completed" : done.includes(stage);
+    const complete = stage === 3 ? done.includes(3) && done.includes(4)
+      : outcome ? outcome === "completed" : done.includes(stage);
     const unavailable = !workflow.requires(stage).every((required) => done.includes(required));
     const status = complete ? "Completed" : outcome === "running" ? "In progress"
       : outcome === "failed" ? "Failed" : outcome === "interrupted" ? "Interrupted"
@@ -251,6 +252,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </button>
               )}
               {(!collapsed && collapsedGroups.includes(group.title) ? [] : group.numbers)
+                .filter((stage) => stage !== 4)
                 .map((stage) => group !== buildGroup ? stageLink(stage) : stage === 10 && (
                   <div key={stage}>
                     <div className="flex min-w-0 items-center">

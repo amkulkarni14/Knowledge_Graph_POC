@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Button, Drawer, IconButton, TextField } from "@mui/material";
 import { useMutation } from "@tanstack/react-query";
 import { Sparkles, X } from "lucide-react";
@@ -90,7 +90,7 @@ export function StageHelp({ id, stage }: { id: string; stage: number }) {
         {advice.data && !advice.isPending && !advice.isError && (
           <section className="mt-5" aria-live="polite">
             <h3>
-              {advice.data.mode === "ai" ? "AI suggestions" : "Stage checklist"}
+              {advice.data.mode === "ai" ? (advice.data.provider === "gemini" ? "Gemini suggestions" : "AI suggestions") : "Stage checklist"}
             </h3>
             {advice.data.notice && (
               <p className="muted mt-2">{advice.data.notice}</p>

@@ -65,6 +65,13 @@ def analyze(session: CurrentSession):
         return {"data": {"tables": rows, "relationships": analysis.relationship_candidates(session.ctx.catalog, rows)}}
 
 
+@router.get("/analysis/relationships", response_model=Result[list[dict]])
+def relationships(session: CurrentSession):
+    with operation(session):
+        require(session, 4)
+        return {"data": analysis.relationship_candidates(session.ctx.catalog, session.ctx.table_analysis)}
+
+
 @router.get("/analysis", response_model=Result[list[dict]])
 def get_analysis(session: CurrentSession):
     with operation(session):

@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -15,6 +15,7 @@ from kg_pipeline.core.ontology_models import Cardinality, DataType
 
 
 def test_provider_auth_rejection_is_actionable_without_exposing_provider_details(monkeypatch):
+    monkeypatch.setenv("KG_GRAPH_AI_PROVIDER", "groq")
     monkeypatch.setenv("KG_GRAPH_AI_ENABLED", "true")
     monkeypatch.setenv("KG_GRAPH_AI_MODEL", "test-model")
     monkeypatch.setenv("GROQ_API_KEY", "test-only")

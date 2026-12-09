@@ -47,10 +47,13 @@ export function StageContinuation({
   const pendingSelection = stage === 2 && Boolean(sourceCandidate.data);
   if (!stage || !workflow.enabled(stage)) return null;
 
-  const index = workflow.order.indexOf(stage);
-  const next = workflow.order[index + 1];
-  const previous = workflow.order[index - 1];
-  const complete = workspace.completed_stages.includes(stage);
+  const combined = stage === 3 || stage === 4;
+  const visibleOrder = workflow.order.filter((item) => item !== 4);
+  const index = visibleOrder.indexOf(combined ? 3 : stage);
+  const next = visibleOrder[index + 1];
+  const previous = visibleOrder[index - 1];
+  const complete = workspace.completed_stages.includes(stage)
+    && (!combined || [3, 4].every((item) => workspace.completed_stages.includes(item)));
   const missing =
     next &&
     workflow
@@ -91,7 +94,7 @@ export function StageContinuation({
       aria-label="Workflow navigation"
       className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-4"
     >
-      {(workflow.validationOnly || manager) &&
+      {(workflow.validationOnly || manager || combined) &&
         previous &&
         (pending || running ? (
           <Button

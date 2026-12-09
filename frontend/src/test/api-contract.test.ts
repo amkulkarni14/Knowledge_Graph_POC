@@ -32,6 +32,19 @@ describe("HTTP contracts", () => {
     ]);
     expect(maximum).toBe(2);
   });
+  it.each([
+    ["/sessions/sid/stage-advice/scope", 120000],
+    ["/graph-projects/project/versions/version/query-draft", 120000],
+    ["/graph-projects/project/versions/version/graph-rag", 120000],
+    ["/graph-projects/project/versions/version/investigate", 120000],
+    ["/graph-projects/project/versions/version/query", 30000],
+  ])("uses the appropriate timeout for %s", async (path, timeout) => {
+    const adapter: AxiosAdapter = async (config) => {
+      expect(config.timeout).toBe(timeout);
+      return { data: {}, status: 200, statusText: "OK", headers: {}, config };
+    };
+    await api.post(path, {}, { adapter });
+  });
   it("serializes repeated label parameters without array brackets", () => {
     expect(
       api.getUri({

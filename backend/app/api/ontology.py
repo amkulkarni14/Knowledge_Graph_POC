@@ -225,6 +225,8 @@ def suggestions(body: AIRequest, session: CurrentSession):
     with operation(session):
         require_enabled(session, 6)
         require(session, 5)
+        if session.ctx.source_info.get("mode") == "documents":
+            raise ApiError(409, "document_local_only", "Skip external suggestions for local document sources.")
         if body.allowed_tables is not None and (not body.allowed_tables or
                 set(body.allowed_tables) - set(session.ctx.catalog.tables)):
             raise ApiError(422, "invalid_allowlist", "Choose existing catalog tables")

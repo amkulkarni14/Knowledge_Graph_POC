@@ -1,0 +1,12 @@
+.local
+.local/**
+node_modules
+dist
+test-results
+test-results/**
+playwright-report
+playwright-report/**
+coverage
+coverage/**
+*.log
+.env*

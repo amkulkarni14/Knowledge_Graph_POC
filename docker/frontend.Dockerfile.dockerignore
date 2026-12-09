@@ -1,5 +1,9 @@
 **
 !frontend/
+frontend/.local
+frontend/.local/**
+frontend/.local/pytest-combined-schema
+frontend/.local/pytest-combined-schema/**
 frontend/*
 !frontend/package.json
 !frontend/package-lock.json
@@ -16,3 +20,5 @@ docker/*
 !docker/nginx.conf
 **/node_modules/
 **/.env*
+
+# Local development and test artifacts

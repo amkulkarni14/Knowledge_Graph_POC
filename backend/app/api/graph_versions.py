@@ -11,12 +11,14 @@ from psycopg.types.json import Jsonb
 from pydantic import Field
 
 from backend.app.core.dependencies import CurrentSession, CurrentUser
+from backend.app.dto.graph_questions import GraphQuestionRequest
 from backend.app.dto.models import BuildRequest, Result, StrictModel
 from backend.app.exceptions.handlers import ApiError
 from backend.app.repositories import graph_versions as registry
 from backend.app.services import entity_explorer as entities
 from backend.app.services.cypher_subset import compile_query
 from backend.app.services.graph_exports import CONTENT_TYPES, graphml_response, stream_graph
+from backend.app.services import gemini_provider, graph_questions
 from backend.app.services.graph_intelligence import draft_query, grounded_answer, structural_insights
 from backend.app.services.neo_graph import EDGE_MATCH, NODE_MATCH, NeoGraphStore
 
@@ -438,8 +440,29 @@ def query_draft(project: UUID, version: UUID, user: CurrentUser, body: GraphQues
     resolve(project, version, user)
     labels = read_graph(project, str(version), TEMPLATES["labels"], limit=60)
     types = read_graph(project, str(version), TEMPLATES["types"], limit=60)
-    text = draft_query(body.question, {"labels": labels, "relationship_directions": types})
-    return {"data": {"cypher": text, "requires_confirmation": True}}
+    schema = {"labels": labels, "relationship_directions": types}
+    if not gemini_provider.selected():
+        text = draft_query(body.question, schema)
+        return {"data": {"cypher": text, "requires_confirmation": True, "provider": "groq"}}
+    if len(body.question) > 600:
+        return {"data": {"cypher": "", "requires_confirmation": True, "provider": "rules",
+                         "notice": "Shorten the question to 600 characters or fewer."}}
+    plan_schema = {"labels": {row["label"]: [] for row in labels},
+                   "relationships": [(row["source"], row["type"], row["target"]) for row in types]}
+    plan, provider, _, notice, _ = graph_questions.choose_plan(GraphQuestionRequest(question=body.question),
+                                                               plan_schema, None)
+    if plan.operation not in {"entities", "relationships", "count_entities", "count_relationships"}:
+        return {"data": {"cypher": "", "requires_confirmation": True, "provider": provider,
+                         "notice": notice or "Try asking to list or count a specific entity or relationship type."}}
+    if not all(graph_questions.IDENTIFIER.fullmatch(value) for value in
+               (plan.label, plan.relationship, plan.target_label) if value is not None):
+        raise ApiError(422, "graph_query_schema_mismatch", "This graph uses identifiers outside the supported query subset.")
+    pattern = f"(n:{plan.label})"
+    if plan.relationship:
+        pattern += f"-[:{plan.relationship}]->(m:{plan.target_label})"
+    projection = "count(*) AS total" if plan.operation.startswith("count_") else ("n, m" if plan.relationship else "n")
+    text = draft_query(body.question, schema, complete=lambda *_: {"cypher": f"MATCH {pattern} RETURN {projection}"})
+    return {"data": {"cypher": text, "requires_confirmation": True, "provider": provider, "notice": notice}}
 
 
 @router.get(TOOLS + "/intelligence", response_model=Result[dict])

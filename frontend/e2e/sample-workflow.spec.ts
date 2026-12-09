@@ -80,21 +80,22 @@ test("CSV workflow through explicit review, approval, build, snapshots, and expl
   await page.getByRole("button", { name: "Save scope" }).click();
   await expect(page.getByText("Scope saved.")).toBeVisible();
   await page
-    .getByRole("link", { name: "Schema Extraction", exact: true })
+    .getByRole("link", { name: "Schema Extraction & Analysis", exact: true })
     .click();
-  await page.getByRole("button", { name: "Extract metadata" }).click();
+  await page.getByRole("button", { name: "Extract Metadata & Schema Analysis" }).click();
+  await expect(page.getByText("Metadata extraction and schema analysis completed successfully.")).toBeVisible();
+  await page.getByRole("button", { name: /^Schema Extraction Inspect/ }).click();
   await expect(page.getByLabel("Qualified table")).toBeEnabled();
   await page
-    .getByRole("link", { name: "Schema Analysis", exact: true })
+    .getByRole("button", { name: /^Schema Analysis Review/ })
     .click();
-  await page.getByRole("button", { name: "Analyze metadata" }).click();
   await expect(
     page.getByRole("heading", {
-      name: "Latest analysis and relationship candidates",
+      name: "Relationship candidates",
     }),
   ).toBeVisible();
   await page
-    .getByRole("link", { name: "Ontology Studio", exact: true })
+    .getByRole("link", { name: "Continue to Ontology Studio", exact: true })
     .click();
   await page.getByRole("button", { name: "Create draft" }).click();
   await expect(

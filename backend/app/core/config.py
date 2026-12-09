@@ -45,6 +45,7 @@ class ApiSettings:
     max_request_bytes: int = 64 * 1024 * 1024
     max_jobs: int = 2
     workflow_policy: str = field(default_factory=lambda: os.getenv("KG_WORKFLOW_POLICY", "governed").strip())
+    scope_business_questions: str = field(default_factory=lambda: os.getenv("KG_SCOPE_BUSINESS_QUESTIONS", "").strip().lower())
     deployment_environment: str = field(default_factory=lambda: os.getenv("KG_DEPLOYMENT_ENV", "").strip().lower())
     # Authentication. The default account comes from the environment so it can later
     # be replaced by a users table without touching the login endpoint's contract.
@@ -55,11 +56,21 @@ class ApiSettings:
     auth_password_hash: str = field(
         default_factory=lambda: os.environ.get("AUTH_DEFAULT_PASSWORD_HASH", "").strip(), repr=False)
 
+    @property
+    def scope_business_questions_enabled(self) -> bool:
+        from backend.app.services.workflow_policy import VALIDATION_ONLY
+
+        if self.scope_business_questions:
+            return self.scope_business_questions == "true"
+        return self.workflow_policy != VALIDATION_ONLY
+
     def __post_init__(self):
         from backend.app.services.workflow_policy import GOVERNED, VALIDATION_ONLY
 
         if self.workflow_policy not in {GOVERNED, VALIDATION_ONLY}:
             raise ValueError("KG_WORKFLOW_POLICY must be governed or poc_validation_only")
+        if self.scope_business_questions not in {"", "true", "false"}:
+            raise ValueError("KG_SCOPE_BUSINESS_QUESTIONS must be true or false")
         if self.workflow_policy == VALIDATION_ONLY and self.deployment_environment in {"production", "prod"}:
             raise ValueError("Validation-only workflow policy cannot be used in production")
         if min(self.session_ttl_seconds, self.max_sessions, self.max_request_bytes, self.max_jobs,

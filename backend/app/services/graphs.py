@@ -1,7 +1,8 @@
 """Safe snapshot access and bounded graph responses for frontend canvases."""
 import re
 import json
-from itertools import islice
+from itertools import chain, islice
+from collections import deque
 from pathlib import Path
 import networkx as nx
 from fastapi.encoders import jsonable_encoder
@@ -80,7 +81,7 @@ def select_graph(session, ontology_id=None, build_id=None):
     return session.ctx.graph
 
 
-def hidden_properties(session):
+def hidden_properties(session, graph=None):
     hidden = {"password", "token", "secret", "api_key"}
     onto = session.ctx.build_ontology or session.ctx.manual_ontology
     if onto:
@@ -89,25 +90,28 @@ def hidden_properties(session):
             sensitive = set(session.ctx.scope.sensitive_columns)
             hidden |= {a.name for cls in onto.classes if cls.mapping for a in cls.attributes
                        if f"{cls.mapping.source_table}.{a.source_column}" in sensitive}
-    return hidden
+    if graph is not None:
+        hidden.update((graph.graph.get("entity_ontology") or {}).get("hidden_properties", ()))
+    return {name.casefold() for name in hidden}
 
 
-def node_properties(session, data):
-    hide = hidden_properties(session)
+def node_properties(session, data, *, hidden=None):
+    hide = hidden_properties(session) if hidden is None else hidden
     return jsonable_encoder({k: v for k, v in data.items() if k.lower() not in hide})
 
 
 def graph_view(session, graph, limit=300, edge_limit=1000, labels=None, focus=None, hops=1):
     selected = graph
+    neighbors = graph.to_undirected(as_view=True)
     if focus is not None:
         if focus not in graph:
             raise ApiError(404, "node_not_found", "Node does not exist")
         # Bounded breadth-first search avoids materializing an unbounded ego graph.
         seen, frontier = {focus}, [focus]
-        for _ in range(hops):
+        for _ in range(hops if limit > 1 else 0):
             next_frontier = []
             for node in frontier:
-                for neighbor in graph.to_undirected(as_view=True).neighbors(node):
+                for neighbor in neighbors.neighbors(node):
                     if neighbor not in seen:
                         seen.add(neighbor)
                         next_frontier.append(neighbor)
@@ -119,13 +123,54 @@ def graph_view(session, graph, limit=300, edge_limit=1000, labels=None, focus=No
             if not frontier or len(seen) >= limit:
                 break
         selected = graph.subgraph(seen)
-    candidates = (node for node, props in selected.nodes(data=True)
-                  if not labels or props.get("label") in labels)
-    nodes = list(islice(candidates, limit))
+    if labels:
+        selected = selected.subgraph(node for node, props in selected.nodes(data=True) if props.get("label") in labels)
+    nodes, tree_edges = connected_sample(selected, limit, edge_limit, focus)
     subgraph = selected.subgraph(nodes)
-    edges = list(islice(subgraph.edges(keys=True, data=True), edge_limit))
-    return {"nodes": [{"id": str(n), "properties": node_properties(session, graph.nodes[n])} for n in nodes],
+    reserved = set(tree_edges)
+    edges = chain(((*edge, graph.edges[edge]) for edge in tree_edges),
+                  (edge for edge in subgraph.edges(keys=True, data=True) if edge[:3] not in reserved))
+    edges = list(islice(edges, edge_limit))
+    hidden = hidden_properties(session, graph)
+    return {"nodes": [{"id": str(n), "properties": node_properties(session, graph.nodes[n], hidden=hidden)} for n in nodes],
             "edges": [{"source": str(u), "target": str(v), "key": str(k),
-                       "properties": node_properties(session, props)} for u, v, k, props in edges],
+                       "properties": node_properties(session, props, hidden=hidden)} for u, v, k, props in edges],
             "total_nodes": graph.number_of_nodes(), "total_edges": graph.number_of_edges(),
             "truncated": len(nodes) < graph.number_of_nodes() or len(edges) < subgraph.number_of_edges()}
+
+
+def connected_sample(graph, limit, edge_limit, focus):
+    """Fill the budget by traversing neighbors before taking standalone nodes."""
+    neighbors = graph.to_undirected(as_view=True)
+    nodes, tree_edges = {}, []
+    first = focus if focus in graph else max(graph, key=lambda node: len(neighbors[node]), default=None)
+    for root in chain((first,) if first is not None else (),
+                      (node for node in graph if neighbors.degree(node))):
+        if len(nodes) >= limit or len(tree_edges) >= edge_limit:
+            break
+        if root in nodes:
+            continue
+        # A fresh component needs room for both endpoints.
+        if root != focus and (limit - len(nodes) < 2 or
+                              not any(node != root and node not in nodes for node in neighbors[root])):
+            continue
+        nodes[root] = None
+        pending = deque([root])
+        while pending and len(nodes) < limit and len(tree_edges) < edge_limit:
+            current = pending.popleft()
+            for neighbor in neighbors[current]:
+                if neighbor in nodes:
+                    continue
+                left, right = (current, neighbor) if graph.has_edge(current, neighbor) else (neighbor, current)
+                tree_edges.append((left, right, next(iter(graph[left][right]))))
+                nodes[neighbor] = None
+                pending.append(neighbor)
+                if len(nodes) >= limit or len(tree_edges) >= edge_limit:
+                    break
+    if focus in graph and not nodes:
+        nodes[focus] = None
+    # Avoid isolated filler when an edge or node budget cut a connected sample short.
+    if not tree_edges:
+        for node in islice((node for node in graph if node not in nodes), limit - len(nodes)):
+            nodes[node] = None
+    return list(nodes), tree_edges

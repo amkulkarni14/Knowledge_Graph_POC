@@ -63,7 +63,7 @@ export function scopePayload(
 type CommonFields = Omit<ScopeValues, "business_questions">;
 type FieldsProps = { errors: FieldErrors<CommonFields> } & (
   | {
-      businessQuestions: ReactElement;
+      businessQuestions: ReactElement | null;
       sourceSelectors?: ReactElement;
       register: (name: keyof CommonFields) => UseFormRegisterReturn;
     }

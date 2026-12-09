@@ -89,12 +89,12 @@ function Workspace() {
           <Route path="/published-graphs" element={<PublishedGraphs />} />
           <Route path="/audit-log" element={<AuditLog />} />
           <Route path="/business-insights" element={<BusinessInsights />} />
+          <Route path="/metadata" element={<Metadata />} />
+          <Route path="/analysis" element={<Metadata legacyAnalysis />} />
           {id && (
             <>
               <Route path="/scope" element={<Scope />} />
               <Route path="/sources" element={<Sources />} />
-              <Route path="/metadata" element={<Metadata />} />
-              <Route path="/analysis" element={<Metadata analysis />} />
               <Route path="/ontology" element={<Ontology key={id} />} />
               {["suggestions", "review", "validation", "repository"].map(
                 (mode) => (

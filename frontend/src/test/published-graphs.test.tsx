@@ -102,6 +102,40 @@ describe("published graph workspace", () => {
     expect(await screen.findByText("1 rows · 12 ms")).toBeInTheDocument();
   });
 
+  it("scopes Workbench queries to the current version after switching projects", async () => {
+    const user = userEvent.setup();
+    const secondProject = "20f96b60-33a7-4720-8bfd-c2b03ae2d98e";
+    const secondVersion = "7df4e49b-fec1-4c94-9c60-eec45a7ae82f";
+    const secondBase = `/graph-projects/${secondProject}/versions`;
+    const existingGet = vi.mocked(get).getMockImplementation()!;
+    vi.mocked(get).mockImplementation(async (url, params, signal) => {
+      if (url === "/graph-projects") {
+        return [
+          { project_id: project, name: "Retail", current_build_id: version },
+          { project_id: secondProject, name: "Logistics", current_build_id: secondVersion },
+        ];
+      }
+      if (url === secondBase) {
+        return { current: secondVersion, versions: [{ build_id: secondVersion, status: "ready" }] };
+      }
+      return existingGet(url, params, signal);
+    });
+    vi.mocked(send).mockResolvedValue({ template: "cypher", rows: [], duration_ms: 5 });
+    open("query");
+
+    for (const [name, target] of [["Retail", path], ["Logistics", `${secondBase}/${secondVersion}`]]) {
+      await user.click(await screen.findByRole("combobox", { name: "Project" }));
+      await user.click(await screen.findByRole("option", { name }));
+      const query = await screen.findByRole("textbox", { name: "Cypher statement" });
+      await user.clear(query);
+      await user.type(query, "MATCH (n) RETURN n LIMIT 1");
+      await user.click(screen.getByRole("button", { name: "Run query" }));
+      await waitFor(() => expect(send).toHaveBeenLastCalledWith(
+        "POST", target + "/query", { cypher: "MATCH (n) RETURN n LIMIT 1" },
+      ));
+    }
+  });
+
   it("keeps restoration and project administration unavailable to viewers", async () => {
     open("versions");
     expect(

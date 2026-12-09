@@ -35,6 +35,7 @@ class StageAdviceRequest(StrictModel):
 
 class StageAdvice(BaseModel):
     mode: Literal["ai", "guide"]
+    provider: Literal["gemini", "groq", "rules"] = "rules"
     suggestions: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]] = Field(
         min_length=1, max_length=3)
     facts: dict[str, bool | int | str]
@@ -100,7 +101,7 @@ class WorkspaceDashboard(BaseModel):
 
 class ScopeRequest(StrictModel):
     project: Text
-    business_questions: list[Text] = Field(min_length=1, max_length=100)
+    business_questions: list[Text] = Field(max_length=100)
     scope_notes: Annotated[str, StringConstraints(max_length=4000)] = ""
     columns_in_scope: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,62}\.[A-Za-z_][A-Za-z0-9_]{0,62}\.[A-Za-z_][A-Za-z0-9_]{0,62}$")]] = Field(default_factory=list, max_length=1000)
     tables_in_scope: list[Table] = Field(default_factory=list, max_length=200)
@@ -115,6 +116,7 @@ class ScopeRequest(StrictModel):
 
 class DomainRequest(ScopeRequest):
     name: Text
+    business_questions: list[Text] = Field(min_length=1, max_length=100)
 
 
 class SavedDomain(DomainRequest):
