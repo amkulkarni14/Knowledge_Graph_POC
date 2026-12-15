@@ -51,6 +51,42 @@ def draft_from_schema(ctx: PipelineContext, ontology_id: str, namespace: str, na
     sensitive = set(ctx.scope.sensitive_columns) if ctx.scope else set()
     draft = draft_from_catalog(ctx.catalog, kinds, ontology_id=ontology_id, namespace=namespace, name=name,
                                author=author, sensitive_columns=sensitive)
+    if ctx.source_info.get("mode") == "documents":
+        from kg_pipeline.core.ontology_models import Cardinality, RelationshipDef, RelationshipMapping
+        classes = [item for item in draft.ontology.classes if not item.mapping.source_table.startswith("docs.relationship_")]
+        by_type = {item.mapping.source_table.removeprefix("docs.entity_"): item.name for item in classes if item.mapping}
+        relationships = []
+        for table in sorted(ctx.catalog.tables):
+            if not table.startswith("docs.relationship_"):
+                continue
+            relationship_parts = table.removeprefix("docs.relationship_").split("__")
+            if len(relationship_parts) != 3:
+                continue
+            relationship_type, source_type, target_type = relationship_parts
+            relationship_type = relationship_type.upper()
+            table_columns = list(ctx.catalog.table(table).columns)
+            rows = list(ctx.source.iter_batches(table, table_columns, ["relationship_id"]))
+            if not rows:
+                continue
+            sample = rows[0][0] if rows and rows[0] else None
+            if not sample:
+                continue
+            all_columns = {column for batch in rows for row in batch for column in row}
+            property_columns = sorted(column for column in all_columns
+                                      if column not in {"relationship_id", "source_id", "target_id",
+                                                        "source_type", "target_type", "relationship_type",
+                                                        "original_relationship_id"})
+            source_class = by_type.get(source_type)
+            target_class = by_type.get(target_type)
+            if not source_class or not target_class:
+                continue
+            relationships.append(RelationshipDef(name=relationship_type, source_class=source_class,
+                target_class=target_class, cardinality=Cardinality.MANY_TO_MANY, directed=True,
+                mapping=RelationshipMapping(kind="join_table", table=table,
+                    source_key_columns=["source_id"], target_key_columns=["target_id"],
+                    property_columns=property_columns)))
+        draft.ontology.classes = classes
+        draft.ontology.relationships = relationships
     ctx.log(5, f"Drafted from the schema: {len(draft.ontology.classes)} classes, "
                f"{len(draft.ontology.relationships)} relationships, {len(draft.notes)} note(s) (not saved yet)")
     return draft

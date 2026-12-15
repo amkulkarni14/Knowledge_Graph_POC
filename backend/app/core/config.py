@@ -42,7 +42,8 @@ class ApiSettings:
             "KG_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if value.strip()))
     session_ttl_seconds: int = 3600
     max_sessions: int = 100
-    max_request_bytes: int = 64 * 1024 * 1024
+    max_request_bytes: int = field(default_factory=lambda: int(os.environ.get(
+        "KG_MAX_REQUEST_BYTES", str(2048 * 1024 * 1024))))
     max_jobs: int = 2
     workflow_policy: str = field(default_factory=lambda: os.getenv("KG_WORKFLOW_POLICY", "governed").strip())
     scope_business_questions: str = field(default_factory=lambda: os.getenv("KG_SCOPE_BUSINESS_QUESTIONS", "").strip().lower())

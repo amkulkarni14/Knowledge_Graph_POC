@@ -56,8 +56,15 @@ def current_build_ontology(session):
 
 
 def require_build_ontology(session):
-    require(session, 8 if session.workflow_policy == VALIDATION_ONLY else 9)
+    # Unstructured POC workspaces have no manual approval artifact; ontology
+    # validation remains mandatory, but validated stage 8 is the build gate.
+    if session.ctx.source_info.get("mode") == "documents":
+        require(session, 8)
+    else:
+        require(session, 8 if session.workflow_policy == VALIDATION_ONLY else 9)
     ontology = current_build_ontology(session)
+    if session.ctx.source_info.get("mode") == "documents" and session.ctx.validated_ontology is not None:
+        ontology = session.ctx.validated_ontology
     if ontology is None:
         raise ApiError(409, "ontology_required", "Validate the current ontology before building"
                        if session.workflow_policy == VALIDATION_ONLY else "Approve an ontology before building")
@@ -103,7 +110,10 @@ def operation(session):
 def execute(session, stage: int, fn: Callable, **kwargs):
     """Publish new stage state only after success; retain previous state on errors."""
     require_enabled(session, stage)
-    require(session, *prerequisites(session.workflow_policy, stage))
+    required = prerequisites(session.workflow_policy, stage)
+    if session.ctx.source_info.get("mode") == "documents" and stage >= 10:
+        required = tuple(8 if item in {9, 8} else item for item in required)
+    require(session, *required)
     if stage == 11:
         require(session, 2)
     if stage >= 10 and session.workflow_policy == VALIDATION_ONLY:

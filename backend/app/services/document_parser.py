@@ -1,11 +1,12 @@
 """Local, bounded parsers used by the document worker subprocess."""
 import io
 import json
+import os
 import re
 import sys
 from zipfile import ZipFile
 
-MAX_BYTES = 2 * 1024 * 1024
+MAX_BYTES = int(os.environ.get("KG_DOCUMENT_MAX_MB", "20")) * 1024 * 1024
 MAX_TEXT = 300_000
 MAX_BLOCKS = 1000
 FORMATS = frozenset({"pdf", "docx", "txt", "md", "json"})
@@ -130,7 +131,8 @@ def extract(blocks):
                     continue
             else:
                 continue
-            claims.append({"asset": asset, "team": team, "block": index, "start": start, "end": start + len(line)})
+            claims.append({"asset": asset, "team": team, "block": index, "start": start, "end": start + len(line),
+                           "confidence": 1.0, "negated": False, "uncertain": False})
     return claims
 
 

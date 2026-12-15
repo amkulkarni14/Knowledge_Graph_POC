@@ -32,6 +32,18 @@ def register_workspace(root, workspace_id, owner, name):
                      owner=owner, actor=owner, workspace_id=str(workspace_id), workspace_name=name, severity="success")
 
 
+def ensure_workspace(root, workspace_id, owner, name):
+    """Idempotently register a workspace recovered from a durable source artifact."""
+    with catalog(root) as db:
+        row = db.execute("SELECT owner FROM workspace WHERE id=?", (str(workspace_id),)).fetchone()
+        if row:
+            if row[0] != owner:
+                raise ValueError("workspace owner mismatch")
+            return False
+        db.execute("INSERT INTO workspace VALUES (?, ?, ?)", (str(workspace_id), owner, name))
+        return True
+
+
 def create_domain(root, owner, domain):
     from backend.app.repositories import audit
 

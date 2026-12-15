@@ -10,6 +10,7 @@ from kg_pipeline.core.context import PipelineContext
 from backend.app.core.config import ApiSettings
 from backend.app.exceptions.handlers import ApiError
 from backend.app.repositories.library import register_workspace
+from backend.app.repositories.library import ensure_workspace
 from backend.app.repositories import workspace_recovery as recovery
 from backend.app.services.workflow_policy import GOVERNED
 
@@ -198,7 +199,12 @@ class SessionRepository:
                 return self.get(sid, owner)
             rows = recovery.records(self.settings.storage_root, owner, sid)
             if not rows:
-                raise ApiError(404, "session_not_found", "Workspace does not exist or is unavailable")
+                from backend.app.services import documents
+                from backend.app.repositories.library import catalog
+                if not documents.orphan_exists(self.settings.storage_root, sid):
+                    raise ApiError(404, "session_not_found", "Workspace does not exist or is unavailable")
+                ensure_workspace(self.settings.storage_root, sid, owner, "Recovered document workspace")
+                rows = recovery.records(self.settings.storage_root, owner, sid)
             if len(self._sessions) >= self.settings.max_sessions:
                 raise ApiError(503, "session_capacity", "Session capacity reached")
             session = Session(sid, rows[0][1], self.settings.storage_root / str(sid), owner=owner,
@@ -206,7 +212,19 @@ class SessionRepository:
             if session.root.resolve().parent != self.settings.storage_root.resolve():
                 raise ApiError(409, "workspace_path_invalid", "Workspace files could not be opened safely")
             recovery.restore(session, rows[0])
+            from backend.app.services import documents
+            if session.ctx.source is None and documents.orphan_exists(self.settings.storage_root, sid):
+                manifest = documents.persisted_manifest(self.settings.storage_root, sid)
+                if manifest:
+                    session.ctx.source_info = {"mode": "documents", "name": "Canonical document knowledge",
+                                               "read_only": True, "document_manifest": manifest,
+                                               "file_count": len(manifest)}
+                    session.ctx.source = documents.document_source(session, manifest)
+                    session.ctx.mark_done(2)
+                    session.reconnect_required = False
             session.sync()
+            if not rows[0][2]:
+                session.checkpoint()
             if session.job and session.job["status"] == "interrupted":
                 session.checkpoint()
             self._sessions[sid] = session

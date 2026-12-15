@@ -10,6 +10,7 @@ from kg_pipeline.core.entity_metadata import entity_metadata
 from backend.app.exceptions.handlers import ApiError
 
 
+
 @contextmanager
 def registry():
     dsn = os.getenv("KG_META_DSN")

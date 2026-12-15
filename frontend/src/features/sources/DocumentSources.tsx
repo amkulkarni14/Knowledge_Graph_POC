@@ -1,25 +1,26 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert, Box, Button, Checkbox, Chip, CircularProgress, FormControlLabel,
-  IconButton, MenuItem, TextField, Typography,
+  IconButton, MenuItem, Tab, Tabs, TextField, Typography,
 } from "@mui/material";
 import { CheckCircle2, Circle, CircleAlert, FileText, TriangleAlert, Upload, X } from "lucide-react";
 import { get, send, sessionPath } from "../../api/client";
 import { useAction } from "../../shared/hooks/useWorkspace";
 import { Feedback, Panel } from "../../shared/ui/WorkspaceUi";
 
-type Document = { id: string; name: string; format: string; state: string; error: string | null; duplicate?: boolean };
+type Document = { id: string; name: string; format: string; state: string; error: string | null; duplicate?: boolean;
+  extraction_counts?: { entities: number; relationships: number; claims: number } };
 type Claim = { asset: string; team: string; evidence: string };
 type Block = { text: string; locator: Record<string, string | number> };
-type Page<T> = { items: T[]; total: number };
+type Page<T> = { items: T[]; total: number; knowledge_json?: unknown; entities?: unknown[]; relationships?: unknown[] };
 type Manifest = Record<string, number[]>;
 
 const pageSize = 20;
 // Mirrors the multipart and parser constraints on the documents endpoint.
-const maxFiles = 5;
-const maxBytes = 2 * 1024 * 1024;
-const formats = [".pdf", ".docx", ".txt", ".md", ".json"];
+const maxFiles = 100;
+const maxBytes = 20 * 1024 * 1024;
+const formats = [".pdf", ".docx", ".txt", ".md", ".json", ".zip"];
 const documentSources = [{ id: "local", label: "Local File Upload" }];
 const statusLabels: Record<string, string> = {
   queued: "Queued", processing: "Processing", ready: "Completed",
@@ -80,6 +81,7 @@ export default function DocumentSources({ id, documents, manifest, canActivate, 
   const [selected, setSelected] = useState("");
   const [previewOffset, setPreviewOffset] = useState(0);
   const [claimOffset, setClaimOffset] = useState(0);
+  const [previewTab, setPreviewTab] = useState(0);
   const [accepted, setAccepted] = useState<Manifest>();
   const reviewed = manifest ?? accepted ?? {};
   const items = documents.data ?? [];
@@ -115,6 +117,16 @@ export default function DocumentSources({ id, documents, manifest, canActivate, 
   });
   const activate = useAction((session) =>
     send("POST", sessionPath(session, "/documents/activate"), { claims: reviewed }));
+  const reprocess = useMutation({
+    mutationFn: () => send("POST", `${base}/reprocess?force=false`),
+    onSuccess: () => client.invalidateQueries({ queryKey: documentKey(id), exact: true }),
+  });
+  useEffect(() => {
+    if (!manifest && !activate.isPending && canActivate && items.length > 0
+      && items.every(({ state }) => state === "ready") && items.some(({ extraction_counts }) => (extraction_counts?.claims ?? 0) > 0)) {
+      activate.mutate();
+    }
+  }, [canActivate, items, manifest]);
   const cancel = useMutation({
     mutationFn: (key: string) => send("POST", `${base}/${key}/cancel`),
     onSuccess: () => client.invalidateQueries({ queryKey: documentKey(id), exact: true }),
@@ -125,14 +137,15 @@ export default function DocumentSources({ id, documents, manifest, canActivate, 
   const attentionCount = items.filter(({ state }) => state === "needs_ocr").length;
   const readiness = configured && manifest ? "Ready"
     : items.some(({ state }) => isProcessing(state)) ? "Processing documents"
-    : readyCount ? "Awaiting claim confirmation" : "No completed documents";
+    : readyCount && items.some(({ extraction_counts }) => (extraction_counts?.claims ?? 0) > 0) ? "Ready"
+    : readyCount ? "No usable knowledge extracted" : "No completed documents";
 
   function chooseFiles(batch: File[]) {
     if (!batch.length || submitting.current) return;
     upload.reset();
     const errors = batch.flatMap((file) => {
       if (!formats.includes(extension(file))) return [`${file.name} has an unsupported format.`];
-      if (file.size === 0 || file.size > maxBytes) return [`${file.name} must contain between 1 byte and 2 MiB.`];
+      if (file.size === 0 || file.size > maxBytes) return [`${file.name} must contain between 1 byte and 20 MiB.`];
       if (file.name.length > 180 || /[\\/]/.test(file.name)) return [`${file.name} needs a plain filename of at most 180 characters.`];
       return [];
     });
@@ -151,6 +164,8 @@ export default function DocumentSources({ id, documents, manifest, canActivate, 
     <Box className="form-stack">
       <Panel title="Document Source">
         <div className="form-stack">
+          <Button variant="outlined" disabled={reprocess.isPending || !items.length}
+            onClick={() => reprocess.mutate()}>Reprocess with Gemini</Button>
           <TextField select label="Document source" value={source}
             onChange={(event) => setSource(event.target.value)} sx={{ maxWidth: 360 }}>
             {documentSources.map(({ id, label }) => <MenuItem key={id} value={id}>{label}</MenuItem>)}
@@ -179,6 +194,7 @@ export default function DocumentSources({ id, documents, manifest, canActivate, 
             <Typography component="h3" sx={{ fontWeight: 650 }}>Drag and drop your documents here</Typography>
             <Typography variant="body2" color="text.secondary">Or browse files from your computer</Typography>
             <input ref={input} hidden type="file" aria-label="Documents" multiple accept={formats.join(",")}
+              {...({ webkitdirectory: "" } as React.InputHTMLAttributes<HTMLInputElement>)}
               disabled={upload.isPending} onChange={(event) => {
                 chooseFiles(Array.from(event.currentTarget.files ?? []));
                 event.currentTarget.value = "";
@@ -267,6 +283,13 @@ export default function DocumentSources({ id, documents, manifest, canActivate, 
         </Panel>
       )}
 
+      {readyCount > 0 && items.every(({ state }) => state === "ready")
+        && items.every(({ extraction_counts }) => (extraction_counts?.claims ?? 0) === 0) && (
+        <Alert severity="error">
+          No entities or relationships were extracted from these documents. Add supported relationship statements or use a structured source before continuing.
+        </Alert>
+      )}
+
       {readyCount > 0 && (
         <Panel title="Uploaded Documents">
           <div className="form-stack">
@@ -285,15 +308,26 @@ export default function DocumentSources({ id, documents, manifest, canActivate, 
                 {selected === item.id && (
                   <Box id="document-preview" sx={{ mt: 1.5 }}>
                     <Typography component="h3" sx={{ fontWeight: 650 }}>Document preview</Typography>
+                    <Tabs value={previewTab} onChange={(_, value) => setPreviewTab(value)} aria-label="Document representations">
+                      <Tab label="Raw Text" /><Tab label="Knowledge JSON" /><Tab label="Entities" /><Tab label="Relationships" />
+                    </Tabs>
                     <Feedback pending={preview.isFetching} error={preview.error} />
-                    {preview.data?.total === 0 && <p>No readable text was extracted from this document.</p>}
-                    {preview.data?.items.map((block, index) => (
+                    {previewTab === 0 && preview.data?.total === 0 && <p>No readable text was extracted from this document.</p>}
+                    {previewTab === 0 && preview.data?.items.map((block, index) => (
                       <Box key={index} sx={{ bgcolor: "background.default", p: 1, my: 1, borderRadius: 1 }}>
                         <small>{Object.entries(block.locator).map(([key, value]) => `${key} ${value}`).join(", ")}</small>
                         <p className="whitespace-pre-wrap break-words">{block.text}</p>
                       </Box>
                     ))}
-                    <Pagination label="preview" offset={previewOffset} total={preview.data?.total} change={setPreviewOffset} />
+                    {previewTab === 0 && <Pagination label="preview" offset={previewOffset} total={preview.data?.total} change={setPreviewOffset} />}
+                    {previewTab > 0 && <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs">
+                      {JSON.stringify(previewTab === 1 ? preview.data?.knowledge_json : previewTab === 2 ? preview.data?.entities : preview.data?.relationships, null, 2)}
+                    </pre>}
+                    {previewTab > 0 && <Button size="small" onClick={() => {
+                      const value = previewTab === 1 ? preview.data?.knowledge_json : previewTab === 2 ? preview.data?.entities : preview.data?.relationships;
+                      const blob = new Blob([JSON.stringify(value ?? {}, null, 2)], { type: "application/json" });
+                      const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `${item.name}.json`; link.click(); URL.revokeObjectURL(link.href);
+                    }}>Export JSON</Button>}
                   </Box>
                 )}
               </Box>
@@ -361,6 +395,9 @@ export default function DocumentSources({ id, documents, manifest, canActivate, 
               ["Failed documents", failedCount],
               ["Requires attention", attentionCount],
               [manifest ? "Reviewed claims" : "Claims selected for review", selectedCount],
+              ["Extracted entities", items.reduce((n, item) => n + (item.extraction_counts?.entities ?? 0), 0)],
+              ["Extracted relationships", items.reduce((n, item) => n + (item.extraction_counts?.relationships ?? 0), 0)],
+              ["Extracted claims", items.reduce((n, item) => n + (item.extraction_counts?.claims ?? 0), 0)],
               ["Source readiness", readiness],
             ].map(([label, value]) => (
               <div key={label}>
