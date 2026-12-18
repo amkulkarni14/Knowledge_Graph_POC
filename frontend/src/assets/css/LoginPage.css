@@ -1,0 +1,346 @@
+.kg-page {
+    position: relative;
+    isolation: isolate;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 48px 28px;
+    background: #060d1c;
+    color: #f8fafc;
+    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif
+}
+
+.kg-page * {
+    box-sizing: border-box
+}
+
+.kg-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -2;
+    pointer-events: none
+}
+
+.kg-glow {
+    position: absolute;
+    z-index: -1;
+    border-radius: 50%;
+    filter: blur(100px);
+    pointer-events: none;
+    opacity: .25
+}
+
+.kg-glow-1 {
+    width: 440px;
+    height: 440px;
+    top: -180px;
+    left: -140px;
+    background: #2563eb
+}
+
+.kg-glow-2 {
+    width: 400px;
+    height: 400px;
+    right: -150px;
+    bottom: -160px;
+    background: #0d9488
+}
+
+.kg-shell {
+    width: min(1160px, 100%);
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(360px, .85fr);
+    gap: clamp(40px, 7vw, 110px);
+    align-items: center
+}
+
+.kg-info-panel {
+    padding: 32px 0
+}
+
+.kg-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    border: 1px solid rgba(45, 212, 191, .28);
+    background: rgba(13, 148, 136, .09);
+    border-radius: 30px;
+    padding: 9px 15px;
+    color: #a5f3fc;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .08em
+}
+
+.kg-pulse-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #2dd4bf;
+    box-shadow: 0 0 0 5px rgba(45, 212, 191, .12)
+}
+
+.kg-brand {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-top: 0
+}
+
+.kg-logo-box {
+    display: grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    flex-shrink: 0;
+    border: 1px solid rgba(125, 211, 252, .25);
+    border-radius: 16px;
+    color: #38bdf8;
+    background: rgba(56, 189, 248, .09)
+}
+
+.kg-brand h2 {
+    font-size: 21px;
+    letter-spacing: -.04em;
+    margin: 0 0 5px;
+    font-weight: 750
+}
+
+.kg-brand p {
+    margin: 0;
+    color: #94a3b8;
+    font-size: 12px;
+    letter-spacing: .02em
+}
+
+.kg-headline {
+    font-size: clamp(36px, 4.4vw, 62px);
+    line-height: 1.13;
+    letter-spacing: -.055em;
+    margin: 40px 0 20px;
+    font-weight: 800
+}
+
+.kg-headline span {
+    background: linear-gradient(95deg, #38bdf8, #818cf8, #2dd4bf);
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent
+}
+
+.kg-description {
+    max-width: 530px;
+    color: #a8b7cc;
+    line-height: 1.85;
+    font-size: 15px
+}
+
+.kg-auth-card {
+    padding: 6% 10%;
+    background: rgba(13, 23, 44, .91);
+    border: 1px solid rgba(148, 163, 184, .18);
+    border-radius: 24px;
+    box-shadow: 0 24px 90px rgba(0, 0, 0, .35);
+    backdrop-filter: blur(18px)
+}
+
+.kg-card-header h2 {
+    font-size: 26px;
+    letter-spacing: -.04em;
+    margin: 0 0 9px
+}
+
+.kg-card-header p {
+    font-size: 13px;
+    color: #94a3b8;
+    line-height: 1.6;
+    margin: 0 0 30px
+}
+
+.kg-form {
+    display: flex;
+    flex-direction: column;
+    gap: 21px
+}
+
+.kg-field {
+    display: flex;
+    flex-direction: column;
+    gap: 9px
+}
+
+.kg-field label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #dce6f4
+}
+
+.kg-field input {
+    width: 100%;
+    height: 49px;
+    padding: 0 15px;
+    border-radius: 10px;
+    border: 1px solid #334155;
+    background: #0a1529;
+    color: #f8fafc;
+    font: inherit;
+    font-size: 14px;
+    outline: none;
+    transition: border-color .2s, box-shadow .2s
+}
+
+.kg-field input::placeholder {
+    color: #64748b
+}
+
+.kg-field input:focus {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, .12)
+}
+
+.kg-password-wrap {
+    position: relative
+}
+
+.kg-password-wrap input {
+    padding-right: 50px
+}
+
+.kg-eye-toggle {
+    position: absolute;
+    right: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer
+}
+
+.kg-eye-toggle:hover {
+    color: #f8fafc
+}
+
+.kg-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #a8b7cc;
+    font-size: 12px;
+    cursor: pointer
+}
+
+.kg-checkbox input {
+    accent-color: #38bdf8;
+    width: 15px;
+    height: 15px
+}
+
+.kg-submit-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 50px;
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(to right, #6666cc, #00fac2);
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: filter .2s, transform .2s
+}
+
+.kg-submit-btn:hover:not(:disabled) {
+    filter: brightness(1.15);
+    transform: translateY(-1px)
+}
+
+.kg-submit-btn:disabled {
+    opacity: .6;
+    cursor: wait
+}
+
+.kg-error {
+    padding: 11px 13px;
+    background: rgba(239, 68, 68, .1);
+    border: 1px solid rgba(248, 113, 113, .35);
+    border-radius: 9px;
+    color: #fca5a5;
+    font-size: 13px
+}
+
+.kg-page button:focus-visible,
+.kg-page input:focus-visible {
+    outline: 2px solid #7dd3fc;
+    outline-offset: 2px
+}
+
+@media(max-width:800px) {
+    .kg-shell {
+        grid-template-columns: 1fr;
+        max-width: 520px;
+        gap: 24px
+    }
+
+    .kg-info-panel {
+        padding: 0
+    }
+
+    .kg-brand {
+        margin-top: 24px
+    }
+
+    .kg-headline {
+        margin: 24px 0 12px
+    }
+
+    .kg-description {
+        font-size: 14px
+    }
+
+    .kg-page {
+        padding: 32px 20px
+    }
+}
+
+@media(max-width:480px) {
+    .kg-page {
+        padding: 20px 14px
+    }
+
+    .kg-auth-card {
+        padding: 24px 20px;
+        border-radius: 18px
+    }
+
+    .kg-brand h2 {
+        font-size: 18px
+    }
+
+    .kg-headline {
+        font-size: 34px
+    }
+
+    .kg-description {
+        line-height: 1.65
+    }
+}
+
+@media(prefers-reduced-motion:reduce) {
+    .kg-submit-btn {
+        transition: none
+    }
+}

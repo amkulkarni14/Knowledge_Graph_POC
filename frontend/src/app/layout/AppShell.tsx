@@ -73,6 +73,13 @@ function documentationUrl() {
   }
 }
 
+const shellParticles = Array.from({ length: 18 }, (_, index) => ({
+  left: `${(index * 37 + 11) % 100}%`,
+  top: `${(index * 29 + 17) % 100}%`,
+  animationDelay: `${-((index * 0.73) % 9)}s`,
+  animationDuration: `${7 + (index % 6)}s`,
+}));
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { collapsed, activity, collapsedGroups, toggleSidebar, toggleActivity, toggleGroup } = useUiStore();
   const id = useSessionStore((s) => s.id);
@@ -206,6 +213,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#main" className="skip-link">
         Skip to content
       </a>
+      <div className="shell-particles" aria-hidden="true">
+        {shellParticles.map((particle, index) => (
+          <span key={index} style={particle} />
+        ))}
+      </div>
       <aside
         className={`sidebar ${collapsed ? "collapsed" : ""}`}
         aria-label="Main navigation"
@@ -283,18 +295,18 @@ export function AppShell({ children }: { children: ReactNode }) {
           {(collapsed || !collapsedGroups.includes("Graph Intelligence")) && (
             <>
               {id && <>
-              <NavLink to="/explorer" end className={({ isActive }) => `nav-link ${isActive && graphView !== "path" && graphView !== "metrics" ? "active" : ""}`} title="Graph Explorer" aria-label="Graph Explorer">
-                <Compass size={16} />
-                {!collapsed && <span className="nav-text">Graph Explorer</span>}
-              </NavLink>
-              <NavLink to="/explorer?view=path" className={({ isActive }) => `nav-link nav-sub-link ${isActive && graphView === "path" ? "active" : ""}`} title="Path Analysis" aria-label="Path Analysis">
-                <Workflow size={15} />
-                {!collapsed && <span className="nav-text">Path Analysis</span>}
-              </NavLink>
-              <NavLink to="/explorer?view=metrics" className={({ isActive }) => `nav-link nav-sub-link ${isActive && graphView === "metrics" ? "active" : ""}`} title="Graph Metrics" aria-label="Graph Metrics">
-                <ChartNoAxesCombined size={15} />
-                {!collapsed && <span className="nav-text">Graph Metrics</span>}
-              </NavLink>
+                <NavLink to="/explorer" end className={({ isActive }) => `nav-link ${isActive && graphView !== "path" && graphView !== "metrics" ? "active" : ""}`} title="Graph Explorer" aria-label="Graph Explorer">
+                  <Compass size={16} />
+                  {!collapsed && <span className="nav-text">Graph Explorer</span>}
+                </NavLink>
+                <NavLink to="/explorer?view=path" className={({ isActive }) => `nav-link nav-sub-link ${isActive && graphView === "path" ? "active" : ""}`} title="Path Analysis" aria-label="Path Analysis">
+                  <Workflow size={15} />
+                  {!collapsed && <span className="nav-text">Path Analysis</span>}
+                </NavLink>
+                <NavLink to="/explorer?view=metrics" className={({ isActive }) => `nav-link nav-sub-link ${isActive && graphView === "metrics" ? "active" : ""}`} title="Graph Metrics" aria-label="Graph Metrics">
+                  <ChartNoAxesCombined size={15} />
+                  {!collapsed && <span className="nav-text">Graph Metrics</span>}
+                </NavLink>
               </>}
               <NavLink to="/business-insights" className="nav-link nav-sub-link" title="Business Insights" aria-label="Business Insights">
                 <LayoutDashboard size={15} />
@@ -343,6 +355,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
       <div className={`shell-main ${collapsed ? "wide" : ""}`}>
         <header className="topbar">
+          <div className="shell-particles" aria-hidden="true">
+            {shellParticles.map((particle, index) => (
+              <span key={index} style={particle} />
+            ))}
+          </div>
           <div className="topbar-left">
             <div className="topbar-context" aria-label="Breadcrumb">
               {overview ? <>
@@ -379,15 +396,18 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <RotateCcw size={16} />
               </button>
             )}
-            <button
-              className="icon-button"
-              aria-label="Sign out"
-              title="Sign out"
-              onClick={() => void signOut()}
-            >
-              <LogOut size={16} />
-            </button>
-            <span className="workspace-badge">{authUser}</span>
+            <div className="account-controls" role="group" aria-label="Account controls">
+              <span className="account-user">{authUser ?? "Account"}</span>
+              <button
+                className="account-logout"
+                aria-label="Sign out"
+                title="Sign out"
+                onClick={() => void signOut()}
+              >
+                <LogOut size={15} />
+                <span>Logout</span>
+              </button>
+            </div>
           </div>
         </header>
         {id && adviceStage && stages.data && (

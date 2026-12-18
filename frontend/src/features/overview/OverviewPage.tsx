@@ -1,7 +1,9 @@
 ﻿import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, ButtonBase, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
-  IconButton, LinearProgress, Menu, MenuItem, TextField } from "@mui/material";
+import {
+  Alert, Button, ButtonBase, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
+  IconButton, LinearProgress, Menu, MenuItem, TextField
+} from "@mui/material";
 import { ArrowRight, Boxes, Database, Folder, MoreVertical, Network } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { sessionsApi, type WorkspaceDirectoryItem } from "../../api/sessionsApi";
