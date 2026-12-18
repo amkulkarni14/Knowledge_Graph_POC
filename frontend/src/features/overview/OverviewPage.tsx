@@ -73,7 +73,7 @@ export default function OverviewPage() {
   return <>
     <PageHeader title="Home" description="Create, manage and explore your knowledge graph workspaces." />
     {notice && <Alert severity="info" className="mb-4">{notice}</Alert>}
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-5 dashboard-metrics">
       {metrics.map(([Icon, title, value, hint]) => <Panel key={title} title={title} action={<Icon size={16} aria-hidden />}>
         <strong className="text-xl" title={value == null ? hint : undefined}>
           {value ?? (dashboard.isLoading ? "—" : "Unavailable")}

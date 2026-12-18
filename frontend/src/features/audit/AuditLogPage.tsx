@@ -186,7 +186,7 @@ export default function AuditLogPage() {
 
   return <>
     <PageHeader title="Audit Log" description="Monitor workflow activities, configuration changes, pipeline execution history, and system events." />
-    <div className="grid grid-cols-2 gap-3 mb-3 md:grid-cols-5">
+    <div className="grid grid-cols-2 gap-3 mb-3 md:grid-cols-5 dashboard-metrics">
       {summaryCards.map(([key, label]) => <Panel key={key} title={label}>
         <strong className="text-xl">{totals.data?.[key] ?? "—"}</strong>
       </Panel>)}

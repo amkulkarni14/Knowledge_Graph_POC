@@ -171,15 +171,6 @@
     color: #b7c7da;
   }
 
-  .nav-link:hover {
-    background: #203a58;
-  }
-
-  .nav-link.active {
-    background: #284969;
-    color: white;
-  }
-
   .nav-number {
     font-size: 10px;
     color: #8fa4bd;
@@ -292,6 +283,33 @@
   .muted {
     font-size: 12px;
     color: var(--muted);
+  }
+
+  .dashboard-metrics .panel {
+    position: relative;
+    box-shadow: rgb(0, 0, 0) 0px 0px 8px;
+    background: rgba(0, 0, 0, 0.6);
+    border: none;
+    border-left: #00fac2 3px solid;
+  }
+
+  .dashboard-metrics .panel-heading h2,
+  .dashboard-metrics .muted {
+    color: #fff;
+    margin-top: 3%;
+  }
+
+  .dashboard-metrics .text-xl {
+    color: #00fac2;
+  }
+
+  .dashboard-metrics svg {
+    position: absolute;
+    width: 40px;
+    height: 40px;
+    right: 7%;
+    top: 6%;
+    color: #00fac2;
   }
 
   .loading {
@@ -758,7 +776,7 @@
 
   .nav-link.active>svg,
   .nav-link.active .nav-icon {
-    color: #38bdf8;
+    color: #00fac2;
   }
 
   .nav-status {
