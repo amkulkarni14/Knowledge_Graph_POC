@@ -109,15 +109,21 @@ def local_node(graph, clean, node):
             "incoming": graph.in_degree(node), "outgoing": graph.out_degree(node)}
 
 
-def local_edges(graph, clean, frontier, expanded, limit):
+def local_edges(graph, clean, frontier, expanded, limit, *, direction="both", relationship_type=None,
+                entity_type=None):
     rows = []
     deadline = monotonic() + 2
     for node in frontier:
-        for source, target, key, props in chain(graph.out_edges(node, keys=True, data=True),
-                                                graph.in_edges(node, keys=True, data=True)):
+        outgoing = graph.out_edges(node, keys=True, data=True) if direction in {"out", "both"} else ()
+        incoming = graph.in_edges(node, keys=True, data=True) if direction in {"in", "both"} else ()
+        for source, target, key, props in chain(outgoing, incoming):
             if monotonic() > deadline:
                 raise ApiError(503, "entity_traversal_timeout", "Traversal took too long. Try a smaller depth.")
             neighbor = target if source == node else source
+            if relationship_type and str(props.get("type", key)) != relationship_type:
+                continue
+            if entity_type and graph.nodes[neighbor].get("label") != entity_type:
+                continue
             if neighbor in expanded:
                 continue
             rows.append({"neighbor": {"id": neighbor, "properties": clean(graph.nodes[neighbor])},

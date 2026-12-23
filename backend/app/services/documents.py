@@ -15,7 +15,7 @@ from time import time
 from kg_pipeline.core.schema_models import ColumnInfo, ForeignKey, SchemaCatalog, TableInfo
 from kg_pipeline.preprocessing.connectors.sample_source import SampleSource
 from backend.app.exceptions.handlers import ApiError
-from backend.app.services.document_parser import MAX_BLOCKS, redact
+from backend.app.services.document_parser import MAX_BLOCKS, extract, redact
 from backend.app.services.canonical_knowledge import KnowledgeDocument, transform, transform_chunks
 
 DB = "documents.sqlite3"
@@ -187,19 +187,21 @@ def claims(session, identity):
                  "locator": evidence.locator}
                 for index, edge in enumerate(knowledge.relationships)
                 for evidence in edge.evidence[:1]]
+    legacy_claims = parsed.get("claims") or extract(parsed.get("blocks", []))
     return [
         {**claim, "evidence_id": f"{identity}:{i}", "extractor": "asset-team-v1",
          "extracted_at": parsed.get("extracted_at"),
          "evidence": redact(parsed["blocks"][claim["block"]]["text"][claim["start"]:claim["end"]])}
-        for i, claim in enumerate(parsed["claims"])
+        for i, claim in enumerate(legacy_claims)
     ]
 
 
 def evidence(session, identity, index):
     parsed = parsed_document(session, identity)
-    if not 0 <= index < len(parsed["claims"]):
+    legacy_claims = parsed.get("claims") or extract(parsed.get("blocks", []))
+    if not 0 <= index < len(legacy_claims):
         raise ApiError(404, "evidence_not_found", "This evidence is unavailable in the workspace.")
-    claim = parsed["claims"][index]
+    claim = legacy_claims[index]
     block = parsed["blocks"][claim["block"]]
     return {"document_id": identity, **claim, "extractor": "asset-team-v1",
             "extracted_at": parsed.get("extracted_at"),
@@ -349,21 +351,61 @@ def document_source(session, manifest):
         # Punctuation/case differences (INC-001, inc_001) must not create nodes.
         normalized = [identity_token(value, entity.type) for value in candidates if value]
         return normalized[0] if normalized else entity.id.casefold()
+    def property_type(values):
+        """Map observed canonical values to the pipeline's native column types."""
+        values = [value for value in values if value is not None]
+        if not values:
+            return "text"
+        if any(isinstance(value, (dict, list)) for value in values):
+            return "jsonb"
+        if all(isinstance(value, bool) for value in values):
+            return "boolean"
+        if all(isinstance(value, int) and not isinstance(value, bool) for value in values):
+            return "bigint"
+        if all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in values):
+            return "double precision"
+        return "text"
+    def semantic_metadata(item, document_id, item_id):
+        """Keep canonical semantics in one graph-compatible, collision-safe envelope."""
+        return {
+            "canonical_id": item_id,
+            "aliases": item.properties.get("aliases", item.properties.get("alias", []))
+                if isinstance(item.properties.get("aliases", item.properties.get("alias", [])), list) else
+                [item.properties.get("aliases", item.properties.get("alias"))],
+            "evidence": [e.model_dump(mode="json") for e in item.evidence],
+            "lineage": {"document_id": document_id, "source": "canonical-knowledge/v1"},
+            "confidence": item.confidence,
+            "negated": item.negated,
+            "uncertain": item.uncertain,
+            "temporal": item.temporal,
+        }
     for identity in sorted(manifest):
         parsed = parsed_document(session, identity)
         knowledge = KnowledgeDocument.model_validate(parsed.get("knowledge_json", {}))
         entity_types = {identity_key(entity): entity.type for entity in knowledge.entities}
         for entity in knowledge.entities:
             key = (type_key(entity.type), identity_key(entity))
+            evidence_refs = [f"{identity}:{index}:{e.block}" for index, e in enumerate(entity.evidence)]
             record = entities.setdefault(key, {"entity_id": key[1], "entity_type": entity.type,
-                                                **entity.properties, "evidence_id": f"{identity}:{entity.id}"})
+                                                "source_key": entity.id, **entity.properties,
+                                                "evidence_id": evidence_refs[0], "evidence_ids": ",".join(evidence_refs),
+                                                "__kg_metadata": semantic_metadata(entity, identity, entity.id)})
             # Merge non-null typed properties and retain all source evidence references.
             for name, value in entity.properties.items():
                 if value is not None and record.get(name) in (None, ""):
                     record[name] = value
-            evidence_id = f"{identity}:{entity.id}"
-            if evidence_id not in str(record.get("evidence_ids", "")).split(","):
-                record["evidence_ids"] = ",".join(filter(None, [record.get("evidence_ids"), evidence_id]))
+            metadata = record["__kg_metadata"]
+            metadata["evidence"].extend(e.model_dump(mode="json") for e in entity.evidence)
+            metadata["evidence"] = list({json.dumps(item, sort_keys=True): item for item in metadata["evidence"]}.values())
+            metadata["lineage"]["documents"] = sorted(set(metadata["lineage"].get("documents", [identity]) + [identity]))
+            for ref in evidence_refs:
+                if ref not in str(record.get("evidence_ids", "")).split(","):
+                    record["evidence_ids"] = ",".join(filter(None, [record.get("evidence_ids"), ref]))
+            aliases = entity.properties.get("aliases", entity.properties.get("alias", []))
+            aliases = aliases if isinstance(aliases, list) else [aliases]
+            existing_aliases = record.get("aliases") or []
+            existing_aliases = existing_aliases if isinstance(existing_aliases, list) else [existing_aliases]
+            record["aliases"] = sorted(set(filter(None, [*existing_aliases, *aliases])))
         for relation in knowledge.relationships:
             source_type = next((entity.type for entity in knowledge.entities
                                 if identity_token(relation.source, entity.type) == identity_key(entity)), "entity")
@@ -371,12 +413,26 @@ def document_source(session, manifest):
                                 if identity_token(relation.target, entity.type) == identity_key(entity)), "entity")
             source_id = identity_token(relation.source, source_type)
             target_id = identity_token(relation.target, target_type)
-            key = (type_key(relation.type), source_id, target_id)
-            relationships.setdefault(key, {"relationship_id": f"{type_key(relation.type)}:{source_id}:{target_id}",
-                                           "original_relationship_id": relation.id, "relationship_type": relation.type,
-                                           "source_type": source_type, "target_type": target_type,
-                                           "source_id": source_id, "target_id": target_id,
-                                           **relation.properties, "evidence_id": f"{identity}:{relation.id}"})
+            semantic_key = sha256(json.dumps({"id": relation.id, "properties": relation.properties,
+                                               "temporal": relation.temporal, "negated": relation.negated,
+                                               "uncertain": relation.uncertain}, sort_keys=True, default=str).encode()).hexdigest()[:16]
+            key = (type_key(relation.type), source_id, target_id, semantic_key)
+            evidence_refs = [f"{identity}:{index}:{e.block}" for index, e in enumerate(relation.evidence)]
+            if key not in relationships:
+                relationships[key] = {"relationship_id": f"{type_key(relation.type)}:{source_id}:{target_id}:{semantic_key}",
+                                      "original_relationship_id": relation.id, "relationship_type": relation.type,
+                                      "source_type": source_type, "target_type": target_type,
+                                      "source_id": source_id, "target_id": target_id,
+                                      **relation.properties, "evidence_id": evidence_refs[0],
+                                      "evidence_ids": ",".join(evidence_refs),
+                                      "__kg_metadata": semantic_metadata(relation, identity, relation.id)}
+            else:
+                metadata = relationships[key]["__kg_metadata"]
+                metadata["evidence"].extend(e.model_dump(mode="json") for e in relation.evidence)
+                metadata["evidence"] = list({json.dumps(item, sort_keys=True): item for item in metadata["evidence"]}.values())
+                metadata["lineage"]["documents"] = sorted(set(metadata["lineage"].get("documents", [identity]) + [identity]))
+                relationships[key]["evidence_ids"] = ",".join(dict.fromkeys(
+                    filter(None, [relationships[key].get("evidence_ids"), *evidence_refs])))
     if not relationships:
         raise ApiError(422, "no_document_claims", "No validated semantic relationships are available.")
     entity_types = sorted({key[0] for key in entities})
@@ -398,6 +454,13 @@ def document_source(session, manifest):
         for value in values:
             for key in value:
                 if key not in columns:
-                    columns[key] = ColumnInfo(name=key, pg_type="text", nullable=True)
-        tables[table] = TableInfo(name=table, primary_key=keys, columns=columns)
+                    columns[key] = ColumnInfo(name=key, pg_type=property_type([row.get(key) for row in values]), nullable=True)
+        foreign_keys = []
+        if table.startswith("docs.relationship_") and values:
+            sample = values[0]
+            foreign_keys = [
+                ForeignKey(columns=["source_id"], ref_table=f"docs.entity_{type_key(sample['source_type'])}", ref_columns=["entity_id"]),
+                ForeignKey(columns=["target_id"], ref_table=f"docs.entity_{type_key(sample['target_type'])}", ref_columns=["entity_id"]),
+            ]
+        tables[table] = TableInfo(name=table, primary_key=keys, columns=columns, foreign_keys=foreign_keys)
     return SampleSource(SchemaCatalog(tables=tables, source_name="Canonical document knowledge", source_type="documents"), rows)

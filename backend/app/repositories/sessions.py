@@ -34,6 +34,7 @@ class Session:
     closed: bool = False
     workflow_policy: str = GOVERNED
     source_candidate: Any = None
+    source_candidates: dict[str, Any] = field(default_factory=dict)
     insights_cache: tuple | None = None
     updated_at: str | None = None
     checkpoint_fingerprint: str | None = None
@@ -95,7 +96,11 @@ class Session:
 
     def close(self):
         self.closed = True
-        for source in (self.source_candidate, self.ctx.source):
+        seen = set()
+        for source in (*self.source_candidates.values(), self.source_candidate, self.ctx.source):
+            if source is None or id(source) in seen:
+                continue
+            seen.add(id(source))
             if source is not None:
                 try:
                     source.close()
@@ -213,15 +218,23 @@ class SessionRepository:
                 raise ApiError(409, "workspace_path_invalid", "Workspace files could not be opened safely")
             recovery.restore(session, rows[0])
             from backend.app.services import documents
+            recovered_manifest = session.ctx.source_info.get("manifest", [])
+            if documents.orphan_exists(self.settings.storage_root, sid) and any(item.get("mode") == "documents" for item in recovered_manifest):
+                document_manifest = documents.persisted_manifest(self.settings.storage_root, sid)
+                if document_manifest:
+                    session.source_candidates["documents"] = documents.document_source(session, document_manifest)
             if session.ctx.source is None and documents.orphan_exists(self.settings.storage_root, sid):
                 manifest = documents.persisted_manifest(self.settings.storage_root, sid)
                 if manifest:
-                    session.ctx.source_info = {"mode": "documents", "name": "Canonical document knowledge",
-                                               "read_only": True, "document_manifest": manifest,
-                                               "file_count": len(manifest)}
-                    session.ctx.source = documents.document_source(session, manifest)
-                    session.ctx.mark_done(2)
-                    session.reconnect_required = False
+                    if recovered_manifest:
+                        session.reconnect_required = True
+                    else:
+                        session.ctx.source_info = {"mode": "documents", "name": "Canonical document knowledge",
+                                                   "read_only": True, "document_manifest": manifest,
+                                                   "file_count": len(manifest)}
+                        session.ctx.source = session.source_candidates.get("documents") or documents.document_source(session, manifest)
+                        session.ctx.mark_done(2)
+                        session.reconnect_required = False
             session.sync()
             if not rows[0][2]:
                 session.checkpoint()

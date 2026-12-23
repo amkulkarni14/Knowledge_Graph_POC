@@ -120,6 +120,18 @@ def activate(body: DocumentSelection, session: CurrentSession):
         same = current.get("mode") == "documents" and current.get("document_manifest") == selection
         if same and session.ctx.source is not None:
             return {"data": current}
+        composite_manifest = list(current.get("manifest", []))
+        has_structured_manifest = any(item.get("mode") == "structured" for item in composite_manifest)
+        if has_structured_manifest:
+            source = documents.document_source(session, selection)
+            session.source_candidates["documents"] = source
+            entry = {"source_id": "documents", "namespace": "documents", "mode": "documents",
+                     "assets": list(source.catalog.tables), "ready": True, "name": source.name}
+            composite_manifest = [item for item in composite_manifest if item.get("source_id") != "documents"]
+            composite_manifest.append(entry)
+            session.ctx.source_info = {**current, "manifest": composite_manifest}
+            session.checkpoint()
+            return {"data": session.ctx.source_info}
         if not same and (current or session.editor or session.saved_draft or session.recovered_snapshot):
             raise ApiError(409, "document_workspace_in_use",
                            "Use a new workspace to build from a different set of sources or claims.")

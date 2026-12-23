@@ -14,6 +14,11 @@ export const scopeApi = {
     send<JsonObject>("PUT", p(id, "/scope"), body),
 };
 export const sourcesApi = {
+  manifest: (id: string, signal?: AbortSignal) => get<JsonObject[]>(p(id, "/sources/manifest"), undefined, signal),
+  saveManifest: (id: string, body: JsonObject) => send<JsonObject[]>("PUT", p(id, "/sources/manifest"), body),
+  activateManifest: (id: string) => send<JsonObject>("POST", p(id, "/sources/manifest/activate")),
+  addManifestSource: (id: string, body: JsonObject) => send<JsonObject[]>("POST", p(id, "/sources/manifest/source"), body),
+  removeManifestSource: (id: string, namespace: string) => api.delete(p(id, `/sources/manifest/${encodeURIComponent(namespace)}`)),
   health: (id: string, signal?: AbortSignal) => get<{ status: string }>(p(id, "/sources/health"), undefined, signal),
   schema: (id: string, signal?: AbortSignal) =>
     get<Record<string, string[]>>(p(id, "/sources/schema"), undefined, signal),
@@ -183,6 +188,12 @@ export const buildsApi = {
   cleaning: (id: string, kind: string, offset: number, signal?: AbortSignal) =>
     get<Page>(p(id, `/builds/cleaning/${kind}`), { offset, limit: 25 }, signal),
 };
+export const synchronizationApi = {
+  status: (id: string, signal?: AbortSignal) => get<JsonObject>(p(id, "/synchronization/status"), undefined, signal),
+  preview: (id: string, body: JsonObject) => send<JsonObject>("POST", p(id, "/synchronization/preview"), body),
+  execute: (id: string, body: JsonObject) => send<JsonObject>("POST", p(id, "/synchronization/execute"), body),
+  history: (id: string, signal?: AbortSignal) => get<JsonObject[]>(p(id, "/synchronization/history"), undefined, signal),
+};
 export const graphsApi = {
   readiness: (id: string, signal?: AbortSignal) =>
     get<{ source: "memory" | "snapshot" | null; previous?: boolean; nodes?: number; edges?: number }>(
@@ -195,6 +206,11 @@ export const graphsApi = {
       labels?: string[];
       focus?: string;
       hops?: number;
+      as_of?: string;
+      recorded_as_of?: string;
+      interval_start?: string;
+      interval_end?: string;
+      include_unknown_validity?: boolean;
     },
     signal?: AbortSignal,
   ) => get<Schema<"GraphView">>(p(id, "/graphs/data"), params, signal),
@@ -219,11 +235,51 @@ export const graphsApi = {
       source: string;
       target: string;
       max_hops: number;
+      direction?: "in" | "out" | "both";
+      relationship_type?: string;
+      entity_type?: string;
+      as_of?: string;
+      recorded_as_of?: string;
     },
     signal?: AbortSignal,
   ) => get<JsonObject>(p(id, "/graphs/path"), params, signal),
   metrics: (id: string, params: GraphSelection, signal?: AbortSignal) =>
     get<JsonObject>(p(id, "/graphs/metrics"), params, signal),
+  dependencyTraversal: (id: string, params: GraphSelection & { node_id: string; mode?: "upstream" | "downstream" | "both"; max_hops?: number; relationship_type?: string; entity_type?: string; as_of?: string; recorded_as_of?: string; offset?: number; limit?: number }, signal?: AbortSignal) =>
+    get<JsonObject>(p(id, "/graphs/dependency-traversal"), params, signal),
+  impactAnalysis: (id: string, body: JsonObject, signal?: AbortSignal) =>
+    send<JsonObject>("POST", p(id, "/graphs/impact-analysis"), body),
+  whatIf: (id: string, body: JsonObject, signal?: AbortSignal) =>
+    send<JsonObject>("POST", p(id, "/graphs/what-if"), body),
+  rootCause: (id: string, body: JsonObject, signal?: AbortSignal) =>
+    send<JsonObject>("POST", p(id, "/graphs/root-cause"), body),
+  analytics: (id: string, body: JsonObject, signal?: AbortSignal) =>
+    send<JsonObject>("POST", p(id, "/graphs/analytics"), body),
+  explainEntity: (id: string, params: GraphSelection & { node_id: string; property_name?: string; as_of?: string; recorded_as_of?: string }, signal?: AbortSignal) =>
+    get<JsonObject>(p(id, "/graphs/explain/entity"), params, signal),
+  explainProperty: (id: string, params: GraphSelection & { node_id: string; property_name: string; as_of?: string; recorded_as_of?: string }, signal?: AbortSignal) =>
+    get<JsonObject>(p(id, "/graphs/explain/property"), params, signal),
+  explainRelationship: (id: string, params: GraphSelection & { source: string; target: string; key: string; as_of?: string; recorded_as_of?: string }, signal?: AbortSignal) =>
+    get<JsonObject>(p(id, "/graphs/explain/relationship"), params, signal),
+  lineage: (id: string, params: GraphSelection & { node_id?: string; source_namespace?: string; asset?: string; record_id?: string; offset?: number; limit?: number }, signal?: AbortSignal) =>
+    get<JsonObject>(p(id, "/graphs/lineage"), params, signal),
+  compareSnapshots: (id: string, params: { ontology_id: string; build_a: string; build_b: string; offset?: number; limit?: number }, signal?: AbortSignal) =>
+    get<JsonObject>(p(id, "/graphs/snapshots/compare"), params, signal),
+};
+export const investigationsApi = {
+  list: (id: string, params?: { search?: string; offset?: number; limit?: number }, signal?: AbortSignal) =>
+    get<JsonObject>(p(id, "/investigations"), params, signal),
+  create: (id: string, body: JsonObject) => send<JsonObject>("POST", p(id, "/investigations"), body),
+  update: (id: string, investigationId: string, body: JsonObject) => send<JsonObject>("PUT", p(id, `/investigations/${encodeURIComponent(investigationId)}`), body),
+  remove: (id: string, investigationId: string) => send<void>("DELETE", p(id, `/investigations/${encodeURIComponent(investigationId)}`)),
+  restore: (id: string, investigationId: string) => send<JsonObject>("POST", p(id, `/investigations/${encodeURIComponent(investigationId)}/restore`)),
+};
+export const copilotApi = {
+  ask: (id: string, body: JsonObject, signal?: AbortSignal) =>
+    api.post<{ data: JsonObject }>(p(id, "/copilot/ask"), body, { signal, timeout: 120000 }).then((response) => response.data.data),
+  context: (id: string, conversationId: string, signal?: AbortSignal) => get<JsonObject>(p(id, `/copilot/${conversationId}`), undefined, signal),
+  reset: (id: string, conversationId: string) => send<JsonObject>("POST", p(id, `/copilot/${conversationId}/reset`)),
+  export: (id: string, conversationId: string, signal?: AbortSignal) => get<JsonObject>(p(id, `/copilot/${conversationId}/export`), undefined, signal),
 };
 export const snapshotsApi = {
   save: (id: string, body: Schema<"SnapshotRequest">) =>

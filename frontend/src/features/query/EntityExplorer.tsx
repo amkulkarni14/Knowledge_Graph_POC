@@ -42,13 +42,14 @@ type ExplorerProps = {
   selection?: GraphSelection;
   children?: ReactNode;
   fitKey?: number;
+  direction?: "in" | "out" | "both";
 };
 
 export default function EntityExplorer({ enabled = true, ...props }: ExplorerProps & { enabled?: boolean }) {
   return enabled ? <EntitySearchPanel {...props} /> : props.children;
 }
 
-function EntitySearchPanel({ path, selection, children, fitKey = 0 }: ExplorerProps) {
+function EntitySearchPanel({ path, selection, children, fitKey = 0, direction = "both" }: ExplorerProps) {
   const [label, setLabel] = useState("");
   const [value, setValue] = useState("");
   const [suggestion, setSuggestion] = useState("");
@@ -87,8 +88,8 @@ function EntitySearchPanel({ path, selection, children, fitKey = 0 }: ExplorerPr
   const expansion = expanded.at(-1);
   const focus = expansion?.anchor || origin;
   const neighborhood = useQuery({
-    queryKey: ["entity-neighborhood", path, selection, focus, depth],
-    queryFn: ({ signal }) => get<Neighborhood>(path + "/entity-neighborhood", { ...selection, node_id: focus, hops: depth }, signal),
+    queryKey: ["entity-neighborhood", path, selection, focus, depth, direction],
+    queryFn: ({ signal }) => get<Neighborhood>(path + "/entity-neighborhood", { ...selection, node_id: focus, hops: depth, direction }, signal),
     enabled: !!focus,
     retry: false,
   });

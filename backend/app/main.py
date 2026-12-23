@@ -16,7 +16,7 @@ from backend.app.repositories import audit as audit_store
 from backend.app.repositories.graph_versions import recover_interrupted
 from backend.app.services.builds import BuildRunner
 from backend.app.services.documents import DocumentWorker
-from backend.app.api import auth, sessions, sources, metadata, ontology, builds, graphs, graph_versions, insights, library, audit, documents
+from backend.app.api import auth, sessions, sources, metadata, ontology, builds, graphs, graph_versions, insights, library, audit, documents, synchronization, investigations, copilot
 
 
 def create_app(config: ApiSettings | None = None):
@@ -75,7 +75,7 @@ def create_app(config: ApiSettings | None = None):
     # /login is the only public route besides /health; everything else requires a valid token.
     app.include_router(auth.router, prefix="/api/v1")
     for router in (sessions.router, sources.router, sources.manifest_router, metadata.router, ontology.router, builds.router,
-                   graphs.router, graph_versions.router, insights.router, library.router, audit.router, documents.router):
+                   graphs.router, graph_versions.router, insights.router, library.router, audit.router, documents.router, synchronization.router, investigations.router, copilot.router):
         app.include_router(router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
     return app
 

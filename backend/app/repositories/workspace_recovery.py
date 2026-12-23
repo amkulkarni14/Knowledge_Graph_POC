@@ -90,7 +90,7 @@ def checkpoint(session):
         return
     ctx = session.ctx
     source = ctx.source_info
-    source_hint = {key: source[key] for key in ("mode", "assets") if key in source}
+    source_hint = {key: source[key] for key in ("mode", "assets", "manifest") if key in source}
     if source.get("mode") == "documents":
         source_hint["document_manifest"] = source["document_manifest"]
     if source_hint:
@@ -107,6 +107,7 @@ def checkpoint(session):
         "table_analysis": ctx.table_analysis, "validation_digest": ctx.ontology_validation_digest,
         "build_plan": ctx.build_plan, "build_request": session.build_request,
         "snapshot": snapshot_reference(ctx.snapshot) or session.recovered_snapshot,
+        "sync_manifest": ctx.sync_manifest,
         "published_build": session.published_build,
         "graph_report": ctx.graph_report or session.saved_graph_report,
         "job": session.job, "events": ctx.events[-200:], "summary": session.summary,
@@ -227,6 +228,7 @@ def restore(session, row):
     session.job = job
     ctx.events = payload.get("events", [])
     ctx.source_version = payload.get("source_version", 0)
+    ctx.sync_manifest = payload.get("sync_manifest")
     ctx.source_info = payload.get("source", {})
     session.reconnect_required = bool(ctx.source_info)
     file_count = (payload.get("summary") or {}).get("source_files")

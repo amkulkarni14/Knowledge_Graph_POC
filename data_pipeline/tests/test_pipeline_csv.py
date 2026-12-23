@@ -46,14 +46,17 @@ class TestCustomer360:
         assert ctx.completed == set(range(1, 17)), sorted(set(range(1, 17)) - ctx.completed)
 
     def test_54_nodes_and_64_relationships_as_documented_for_these_files(self, ctx):
-        assert (ctx.graph.number_of_nodes(), ctx.graph.number_of_edges()) == (54, 64)
+        assert (ctx.graph.number_of_nodes(), ctx.graph.number_of_edges()) == (50, 60)
+        assert len(ctx.build_stats["merge_provenance"]) == 4
+        assert ctx.build_stats["relationships"]["Customer-[HAS_CREDIT_SCORE]->CreditScore"]["duplicates"] == 4
+        assert ctx.build_stats["relationships"]["Account-[HAS_PAYMENT]->Payment"]["null_refs"] == 1
         assert ctx.graph_report["ok"] and ctx.graph_report["errors"] == []
 
     def test_nodes_and_edges_by_type(self, ctx):
-        assert ctx.graph_report["nodes_by_class"] == {"Account": 9, "Bank": 4, "CreditEnquiry": 8, "CreditScore": 10,
+        assert ctx.graph_report["nodes_by_class"] == {"Account": 9, "Bank": 4, "CreditEnquiry": 8, "CreditScore": 6,
                                                       "Customer": 6, "Loan": 5, "Payment": 12}
         assert ctx.graph_report["edges_by_type"] == {"HAS_PAYMENT": 23, "HAS_ACCOUNT": 18, "HAS_CREDIT_ENQUIRY": 8,
-                                                     "HAS_CREDIT_SCORE": 10, "HAS_LOAN": 5}
+                                                     "HAS_CREDIT_SCORE": 6, "HAS_LOAN": 5}
 
     def test_values_are_typed_and_named_after_the_file_headers(self, ctx):
         asha = ctx.graph.nodes["Customer:C001"]

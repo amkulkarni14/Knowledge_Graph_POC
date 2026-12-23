@@ -52,8 +52,8 @@ export const guidedSources = {
     send<Schema<"PreviewView">>("POST", `${connection(session, id)}/preview`, {
       asset,
     }),
-  select: (session: string, id: string, assets: string[]) =>
-    send<Connection>("POST", `${connection(session, id)}/select`, { assets }),
+  select: (session: string, id: string, assets: string[], activate = true, namespace?: string) =>
+    send<Connection>("POST", `${connection(session, id)}/select`, { assets, activate, namespace }),
   cancel: (session: string, id: string) => api.delete(connection(session, id)),
   disconnect: (session: string) => api.delete(root(session)),
   upload: async (

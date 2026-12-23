@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
   TextField,
@@ -10,7 +10,7 @@ import {
   AccordionDetails,
   AccordionSummary,
 } from "@mui/material";
-import { buildsApi, metadataApi } from "../../api/workflowApi";
+import { buildsApi, metadataApi, synchronizationApi } from "../../api/workflowApi";
 import { ChevronDown } from "lucide-react";
 import { stageNavigation } from "../../constants/stageNavigation";
 import {
@@ -27,7 +27,7 @@ import {
   Confirm,
 } from "../../shared/ui/WorkspaceUi";
 import { BuildMonitor, buildStageTitle } from "./BuildMonitor";
-import type { Job, Schema } from "../../types/common.types";
+import type { Job, Schema, JsonObject } from "../../types/common.types";
 function BuildPage() {
   const { stage: stageParam } = useParams();
   const stage = Number(stageParam ?? 10);
@@ -57,6 +57,13 @@ function BuildPage() {
         : false,
     retry: false,
   });
+  const syncStatus = useQuery({ queryKey: ["workspace", id, "sync", "status"], queryFn: ({ signal }) => synchronizationApi.status(id, signal), retry: false });
+  const syncHistory = useQuery({ queryKey: ["workspace", id, "sync", "history"], queryFn: ({ signal }) => synchronizationApi.history(id, signal), retry: false });
+  const syncPreview = useMutation({ mutationFn: (body: JsonObject) => synchronizationApi.preview(id, body) });
+  const syncExecute = useMutation({ mutationFn: (body: JsonObject) => synchronizationApi.execute(id, body), onSuccess: () => {
+    void client.invalidateQueries({ queryKey: ["workspace", id] });
+    void client.invalidateQueries({ queryKey: ["workspace", id, "sync"] });
+  }});
   const client = useQueryClient();
   const jobStatus = status.data?.status;
   useEffect(() => {
@@ -98,6 +105,8 @@ function BuildPage() {
   const stageName = buildStageTitle(definition, first);
   const validBatch = Number.isInteger(batch) && batch >= 1 && batch <= 100000;
   const disabled = busy || start.isPending || run.isPending || status.isPending || !!status.error;
+  const syncReconnect = syncStatus.data?.reconnect_required === true;
+  const syncSummary = (syncPreview.data?.summary ?? {}) as Record<string, number>;
   const configuration = (
     <Accordion disableGutters variant="outlined">
       <AccordionSummary expandIcon={<ChevronDown size={17} />} id="build-config" aria-controls="build-config-content">
@@ -219,6 +228,30 @@ function BuildPage() {
         </div>}
       />
       <Feedback pending={run.isPending || start.isPending} error={run.error || start.error} />
+      <div className="section-gap">
+        <Panel title="Graph Synchronization">
+          <div className="toolbar">
+            <span>Baseline: {syncStatus.data?.baseline_ready ? "Ready" : "Not initialized"}</span>
+            <span>Source: {String(syncStatus.data?.source_mode ?? "Unavailable")}</span>
+            <span>Snapshot: {String((syncStatus.data?.snapshot as JsonObject | undefined)?.build_id ?? "None")}</span>
+          </div>
+          {syncReconnect && <Alert severity="warning">Reconnect the source before synchronization.</Alert>}
+          <Button variant="outlined" disabled={syncStatus.data?.baseline_ready !== true || syncReconnect || syncPreview.isPending}
+            onClick={() => syncPreview.mutate({})}>Check for changes</Button>
+          {syncPreview.data && <>
+            <Report value={syncSummary} />
+            <Button variant="contained" disabled={syncExecute.isPending || (syncSummary.inserted === 0 && syncSummary.updated === 0 && syncSummary.deleted === 0)}
+              onClick={() => syncExecute.mutate(syncPreview.data as JsonObject)}>
+              {syncExecute.isPending ? "Synchronizing…" : "Synchronize Graph"}
+            </Button>
+          </>}
+          <Feedback error={syncPreview.error || syncExecute.error} />
+          {(syncHistory.data?.length ?? 0) > 0 && <Accordion disableGutters variant="outlined">
+            <AccordionSummary expandIcon={<ChevronDown size={17} />}>Synchronization history</AccordionSummary>
+            <AccordionDetails><DataTable rows={syncHistory.data ?? []} /></AccordionDetails>
+          </Accordion>}
+        </Panel>
+      </div>
       <BuildMonitor id={id} pipeline={pipeline.data} job={status.data} busy={busy}
         workspace={session.data} selected={stageParam ? stage : undefined} error={status.error} configuration={configuration}>
         {(activeStage) => <>

@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import cytoscape, { type Core } from "cytoscape";
 import type { Schema, JsonObject } from "../../types/common.types";
 import { colorForLabel } from "../../constants/stages.constants";
-export default function GraphCanvas({
+function GraphCanvas({
   graph,
   layout,
   onSelect,
@@ -10,6 +10,7 @@ export default function GraphCanvas({
   fitKey,
   path,
   focus,
+  analyticsScores,
 }: {
   graph: Schema<"GraphView">;
   layout: string;
@@ -18,6 +19,7 @@ export default function GraphCanvas({
   fitKey: number;
   path?: string[];
   focus?: string;
+  analyticsScores?: Record<string, number>;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<Core | null>(null);
@@ -33,6 +35,7 @@ export default function GraphCanvas({
             id: n.id,
             title: n.id,
             color: colorForLabel(String(n.properties.label ?? "Entity")),
+            score: analyticsScores?.[n.id] ?? 0,
           },
         })),
         ...graph.edges.map((e, i) => ({
@@ -57,8 +60,8 @@ export default function GraphCanvas({
             color: "#344054",
             "text-valign": "bottom",
             "text-margin-y": 6,
-            width: 23,
-            height: 23,
+            width: "mapData(score, 0, 1, 23, 48)",
+            height: "mapData(score, 0, 1, 23, 48)",
             "border-width": 2,
             "border-color": "#ffffff",
           },
@@ -154,3 +157,5 @@ export default function GraphCanvas({
     />
   );
 }
+
+export default memo(GraphCanvas);

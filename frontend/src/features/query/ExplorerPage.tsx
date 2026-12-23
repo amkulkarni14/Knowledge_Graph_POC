@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Button, TextField, MenuItem, Tabs, Tab, Alert } from "@mui/material";
+import { Button, TextField, MenuItem, Tabs, Tab, Alert, Chip } from "@mui/material";
 import { Maximize2 } from "lucide-react";
-import { graphsApi, ontologyApi, snapshotsApi } from "../../api/workflowApi";
+import { graphsApi, ontologyApi, snapshotsApi, investigationsApi } from "../../api/workflowApi";
 import { get, sessionPath } from "../../api/client";
 import { useData, useWorkspace } from "../../shared/hooks/useWorkspace";
 import { useGraphStore } from "../../app/store";
@@ -51,7 +51,23 @@ export default function ExplorerPage() {
     source: string;
     target: string;
     max_hops: number;
+    direction?: "in" | "out" | "both";
   } | null>(null);
+  const [direction, setDirection] = useState<"in" | "out" | "both">("both");
+  const [asOf, setAsOf] = useState("");
+  const [recordedAsOf, setRecordedAsOf] = useState("");
+  const [detailTab, setDetailTab] = useState<"properties" | "timeline" | "lineage" | "evidence" | "conflicts">("properties");
+  const [investigationSearch, setInvestigationSearch] = useState("");
+  const [investigationNotice, setInvestigationNotice] = useState("");
+  const [investigationMode, setInvestigationMode] = useState<"explore" | "dependencies" | "impact" | "root-cause" | "analytics">("explore");
+  const [dependencyMode, setDependencyMode] = useState<"upstream" | "downstream" | "both">("both");
+  const [seedInput, setSeedInput] = useState("");
+  const [scenario, setScenario] = useState(false);
+  const [problemInput, setProblemInput] = useState("");
+  const [observedProblemAt, setObservedProblemAt] = useState("");
+  const [analyticsAlgorithm, setAnalyticsAlgorithm] = useState("pagerank");
+  const [analyticsDirected, setAnalyticsDirected] = useState(true);
+  const [analyticsTopK, setAnalyticsTopK] = useState(25);
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(search), 300);
     return () => clearTimeout(timer);
@@ -74,7 +90,7 @@ export default function ExplorerPage() {
     snapshot && !!oid,
   );
   const graph = useData(
-    ["graph", "data", selection, label, focus, hops, limit],
+    ["graph", "data", selection, label, focus, hops, limit, asOf, recordedAsOf],
     (signal) =>
       graphsApi.data(
         id,
@@ -85,6 +101,8 @@ export default function ExplorerPage() {
           hops,
           limit,
           edge_limit: 1000,
+          as_of: asOf || undefined,
+          recorded_as_of: recordedAsOf || undefined,
         },
         signal,
       ),
@@ -112,6 +130,13 @@ export default function ExplorerPage() {
       graphsApi.node(id, { ...selection, node_id: selected! }, signal),
     enabled && !!selected,
   );
+  const explanation = useData(
+    ["graph", "explain", selection, selected, edge, detailTab, asOf, recordedAsOf],
+    (signal) => edge
+      ? graphsApi.explainRelationship(id, { ...selection, source: String(edge.source), target: String(edge.target), key: String(edge.key), as_of: asOf || undefined, recorded_as_of: recordedAsOf || undefined }, signal)
+      : graphsApi.explainEntity(id, { ...selection, node_id: selected!, as_of: asOf || undefined, recorded_as_of: recordedAsOf || undefined }, signal),
+    enabled && (!!selected || !!edge) && detailTab !== "properties",
+  );
   const nodeProperties = detail.data?.properties as JsonObject | undefined;
   const edgeProperties = (edge?.properties ?? edge) as JsonObject | null;
   const evidenceId = (edge ? edgeProperties : nodeProperties)?.evidence_id;
@@ -134,6 +159,46 @@ export default function ExplorerPage() {
     (signal) => graphsApi.path(id, { ...selection, ...pathInput! }, signal),
     enabled && !!pathInput,
   );
+  const dependencies = useData(
+    ["graph", "dependencies", selection, selected, dependencyMode, hops, relationship, label, asOf, recordedAsOf],
+    (signal) => graphsApi.dependencyTraversal(id, { ...selection, node_id: selected!, mode: dependencyMode,
+      max_hops: hops, relationship_type: relationship || undefined, entity_type: label || undefined,
+      as_of: asOf || undefined, recorded_as_of: recordedAsOf || undefined, limit: 200 }, signal),
+    enabled && investigationMode === "dependencies" && !!selected,
+  );
+  const seeds = useMemo(() => [...new Set(seedInput.split(",").map((value) => value.trim()).filter(Boolean))], [seedInput]);
+  const impactBody = useMemo(() => ({ ...selection, seeds, max_hops: hops, limit: 200,
+    entity_type: label || undefined, relationship_type: relationship || undefined,
+    as_of: asOf || undefined, recorded_as_of: recordedAsOf || undefined }),
+    [selection, seeds, hops, label, relationship, asOf, recordedAsOf]);
+  const impact = useData(
+    ["graph", scenario ? "what-if" : "impact", impactBody],
+    (signal) => scenario ? graphsApi.whatIf(id, impactBody, signal) : graphsApi.impactAnalysis(id, impactBody, signal),
+    enabled && investigationMode === "impact" && seeds.length > 0,
+  );
+  const problems = useMemo(() => [...new Set(problemInput.split(",").map((value) => value.trim()).filter(Boolean))], [problemInput]);
+  const rootCauseBody = useMemo(() => ({ ...selection, problems, max_hops: hops, limit: 200,
+    entity_type: label || undefined, relationship_type: relationship || undefined,
+    as_of: asOf || undefined, recorded_as_of: recordedAsOf || undefined,
+    observed_problem_at: observedProblemAt || undefined }),
+    [selection, problems, hops, label, relationship, asOf, recordedAsOf, observedProblemAt]);
+  const rootCause = useData(
+    ["graph", "root-cause", rootCauseBody],
+    (signal) => graphsApi.rootCause(id, rootCauseBody, signal),
+    enabled && investigationMode === "root-cause" && problems.length > 0,
+  );
+  const analyticsBody = useMemo(() => ({ ...selection, algorithm: analyticsAlgorithm, directed: analyticsDirected,
+    top_k: analyticsTopK, entity_type: label || undefined, relationship_type: relationship || undefined,
+    as_of: asOf || undefined, recorded_as_of: recordedAsOf || undefined }),
+    [selection, analyticsAlgorithm, analyticsDirected, analyticsTopK, label, relationship, asOf, recordedAsOf]);
+  const analytics = useData(["graph", "analytics", analyticsBody],
+    () => graphsApi.analytics(id, analyticsBody), enabled && investigationMode === "analytics");
+  const analyticsScores = useMemo(() => {
+    const payload = analytics.data as JsonObject | undefined;
+    const results = payload?.results as JsonObject | undefined;
+    const rows = results?.[analyticsAlgorithm];
+    return Array.isArray(rows) ? Object.fromEntries(rows.map((row: JsonObject) => [String(row.node_id), Number(row.score) || 0])) : {};
+  }, [analytics.data, analyticsAlgorithm]);
   const evidenceGraph = evidence?.scope === questionScope ? evidence.graph : undefined;
   const displayed = evidenceGraph ?? graph.data;
   const types = useMemo(() => [...new Set((displayed?.edges ?? []).map(relationshipType))].sort(), [displayed]);
@@ -144,7 +209,9 @@ export default function ExplorerPage() {
     return { ...displayed, edges, nodes: displayed.nodes.filter(({ id }) => endpoints.has(id)) };
   }, [displayed, relationship, types]);
   const highlightedPath = useMemo(() =>
-    tab === 1 && Array.isArray(path.data?.nodes) ? path.data.nodes.map(String) : undefined, [tab, path.data]);
+    tab === 1 && Array.isArray(path.data?.nodes) ? path.data.nodes.map(String) :
+    investigationMode === "root-cause" && Array.isArray(rootCause.data?.candidates) && Array.isArray(rootCause.data.candidates[0]?.path)
+      ? (rootCause.data.candidates[0].path as unknown[]).map(String) : undefined, [tab, path.data, investigationMode, rootCause.data]);
   const labels = Array.from(
     new Set([
       ...(draft.data?.classes?.map((c) => c.name) ?? []),
@@ -153,6 +220,40 @@ export default function ExplorerPage() {
       ) ?? []),
     ]),
   );
+  const savedInvestigations = useData(["investigations", investigationSearch],
+    (signal) => investigationsApi.list(id, { search: investigationSearch || undefined, limit: 50 }, signal), !!id);
+  const investigationState = useMemo(() => ({ mode: investigationMode, selected_entities: [...new Set([selected, ...seeds, ...problems].filter(Boolean))],
+    snapshot: selection.ontology_id ? selection : undefined, filters: { entity_type: label || undefined, relationship_type: relationship || undefined,
+      as_of: asOf || undefined, recorded_as_of: recordedAsOf || undefined, direction, depth: hops },
+    parameters: { dependencyMode, scenario, analyticsAlgorithm, analyticsDirected, analyticsTopK, observedProblemAt },
+    visualization: { layout } }), [investigationMode, selected, seeds, problems, selection, label, relationship, asOf, recordedAsOf, direction, hops, dependencyMode, scenario, analyticsAlgorithm, analyticsDirected, analyticsTopK, observedProblemAt, layout]);
+  async function saveInvestigation() {
+    const name = window.prompt("Investigation name");
+    if (!name?.trim()) return;
+    try {
+      await investigationsApi.create(id, { name: name.trim(), description: window.prompt("Description (optional)") ?? "", state: investigationState });
+      setInvestigationNotice("Investigation saved.");
+      void savedInvestigations.refetch();
+    } catch (error) { setInvestigationNotice(error instanceof Error ? error.message : "Unable to save investigation."); }
+  }
+  async function restoreInvestigation(item: JsonObject) {
+    try {
+      const restored = await investigationsApi.restore(id, String(item.id));
+      const recovery = restored.restore as JsonObject | undefined;
+      if (Array.isArray(recovery?.stale_entities) && recovery.stale_entities.length) {
+        setInvestigationNotice("Restored with stale entities requiring revalidation.");
+      } else setInvestigationNotice("Investigation restored.");
+      const state = restored.state as JsonObject | undefined;
+      const mode = state?.mode;
+      if (["explore", "dependencies", "impact", "root-cause", "analytics"].includes(String(mode))) setInvestigationMode(mode as typeof investigationMode);
+      const entities = state?.selected_entities;
+      if (Array.isArray(entities) && entities[0]) select(String(entities[0]));
+      const filters = state?.filters as JsonObject | undefined;
+      if (filters) { setLabel(String(filters.entity_type ?? "")); setRelationship(String(filters.relationship_type ?? "")); setAsOf(String(filters.as_of ?? "")); setRecordedAsOf(String(filters.recorded_as_of ?? "")); }
+      const parameters = state?.parameters as JsonObject | undefined;
+      if (parameters) { setDependencyMode(parameters.dependencyMode as typeof dependencyMode || "both"); setScenario(Boolean(parameters.scenario)); setAnalyticsAlgorithm(String(parameters.analyticsAlgorithm ?? "pagerank")); setAnalyticsDirected(parameters.analyticsDirected !== false); setAnalyticsTopK(Number(parameters.analyticsTopK ?? 25)); setObservedProblemAt(String(parameters.observedProblemAt ?? "")); }
+    } catch (error) { setInvestigationNotice(error instanceof Error ? error.message : "Unable to restore investigation."); }
+  }
   const onNode = useCallback(
     (node: string) => {
       select(node);
@@ -181,6 +282,7 @@ export default function ExplorerPage() {
         title="Explore your knowledge graph"
         description="Search entities, inspect relationships, and trace connections in a bounded view of the current graph or a saved snapshot."
         action={
+          <>
           <Button
             variant="outlined"
             onClick={() => setFit(fit + 1)}
@@ -188,8 +290,28 @@ export default function ExplorerPage() {
           >
             Fit graph
           </Button>
+          <Button variant="contained" onClick={() => void saveInvestigation()}>Save investigation</Button>
+          </>
         }
       />
+      <Panel title="Saved investigations">
+        <div className="toolbar mb-3">
+          <TextField size="small" label="Search investigations" value={investigationSearch} onChange={(event) => setInvestigationSearch(event.target.value)} />
+          {investigationNotice && <Alert severity="info">{investigationNotice}</Alert>}
+        </div>
+        <Feedback pending={savedInvestigations.isFetching} error={savedInvestigations.error} onRetry={() => void savedInvestigations.refetch()} />
+        {Array.isArray(savedInvestigations.data?.items) && savedInvestigations.data.items.length === 0 && <p className="muted">No saved investigations.</p>}
+        {Array.isArray(savedInvestigations.data?.items) && (savedInvestigations.data.items as JsonObject[]).map((item) => (
+          <div className="flex items-center justify-between border-b py-2" key={String(item.id)}>
+            <div><strong>{String(item.name)}</strong><div className="muted text-xs">Updated {String(item.updated_at ?? "")}</div></div>
+            <div className="toolbar">
+              <Button size="small" onClick={() => void restoreInvestigation(item)}>Open</Button>
+              <Button size="small" onClick={async () => { const name = window.prompt("New name", String(item.name)); if (name) { try { await investigationsApi.update(id, String(item.id), { name, fingerprint: item.fingerprint }); void savedInvestigations.refetch(); setInvestigationNotice("Investigation renamed."); } catch (error) { setInvestigationNotice(error instanceof Error ? error.message : "Unable to update investigation."); } } }}>Rename</Button>
+              <Button size="small" color="error" onClick={async () => { if (window.confirm("Delete this investigation?")) { await investigationsApi.remove(id, String(item.id)); void savedInvestigations.refetch(); setInvestigationNotice("Investigation deleted."); } }}>Delete</Button>
+            </div>
+          </div>
+        ))}
+      </Panel>
       <Panel title="Graph source and filters">
         <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
           <TextField
@@ -268,6 +390,11 @@ export default function ExplorerPage() {
               </MenuItem>
             ))}
           </TextField>
+          <TextField select label="Traversal direction" value={direction} onChange={(e) => setDirection(e.target.value as "in" | "out" | "both")}>
+            <MenuItem value="both">Both directions</MenuItem>
+            <MenuItem value="in">Incoming</MenuItem>
+            <MenuItem value="out">Outgoing</MenuItem>
+          </TextField>
           <TextField
             label="Node limit"
             type="number"
@@ -277,11 +404,138 @@ export default function ExplorerPage() {
             }
             slotProps={{ htmlInput: { min: 1, max: 500 } }}
           />
+          <TextField label="Effective time" type="datetime-local" value={asOf}
+            onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField label="Recorded as of" type="datetime-local" value={recordedAsOf}
+            onChange={(e) => setRecordedAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         </div>
         <Feedback error={snapshots.error} />
       </Panel>
+      <Panel title="Investigation mode">
+        <Tabs value={investigationMode} onChange={(_, value) => setInvestigationMode(value)}>
+          <Tab value="explore" label="Explore" />
+          <Tab value="dependencies" label="Dependencies" />
+          <Tab value="impact" label="Impact Analysis" />
+          <Tab value="root-cause" label="Root Cause" />
+          <Tab value="analytics" label="Analytics" />
+        </Tabs>
+        {investigationMode === "dependencies" && (
+          <div className="toolbar mt-4">
+            <TextField select size="small" label="Semantic direction" value={dependencyMode}
+              onChange={(event) => setDependencyMode(event.target.value as "upstream" | "downstream" | "both")}>
+              <MenuItem value="both">Both</MenuItem><MenuItem value="upstream">Upstream</MenuItem><MenuItem value="downstream">Downstream</MenuItem>
+            </TextField>
+            <Chip label={selected ? `Selected: ${selected}` : "Select an entity in the graph"} variant="outlined" />
+            {dependencies.data && <Chip label={`${Array.isArray(dependencies.data.items) ? (dependencies.data.items as unknown[]).length : 0} dependency paths`} color="primary" variant="outlined" />}
+          </div>
+        )}
+        {investigationMode === "impact" && (
+          <div className="toolbar mt-4">
+            <TextField label="Seed entities (comma-separated)" value={seedInput}
+              onChange={(event) => setSeedInput(event.target.value)} placeholder={selected ?? "Entity IDs"} />
+            <TextField select size="small" label="Scenario" value={scenario ? "what-if" : "impact"}
+              onChange={(event) => setScenario(event.target.value === "what-if")}>
+              <MenuItem value="impact">Impact analysis</MenuItem><MenuItem value="what-if">Read-only what-if</MenuItem>
+            </TextField>
+            {selected && !seeds.includes(selected) && <Button onClick={() => setSeedInput([...seeds, selected].join(", "))}>Add selected</Button>}
+            <Chip label={`${seeds.length} seed${seeds.length === 1 ? "" : "s"}`} variant="outlined" />
+          </div>
+        )}
+        {investigationMode === "root-cause" && (
+          <div className="toolbar mt-4">
+            <TextField label="Problem entities (comma-separated)" value={problemInput}
+              onChange={(event) => setProblemInput(event.target.value)} placeholder={selected ?? "Entity IDs"} />
+            <TextField label="Observed problem time" type="datetime-local" value={observedProblemAt}
+              onChange={(event) => setObservedProblemAt(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+            {selected && !problems.includes(selected) && <Button onClick={() => setProblemInput([...problems, selected].join(", "))}>Add selected</Button>}
+            <Chip label={`${problems.length} problem${problems.length === 1 ? "" : "s"}`} variant="outlined" />
+          </div>
+        )}
+      </Panel>
+      {investigationMode === "dependencies" && (
+        <Panel title="Semantic dependency results">
+          <Feedback pending={dependencies.isFetching} error={dependencies.error} onRetry={() => void dependencies.refetch()} />
+          {!selected && <Alert severity="info">Select an entity to inspect semantic dependencies.</Alert>}
+          {selected && !dependencies.isFetching && !dependencies.error && (!dependencies.data?.items || (dependencies.data.items as unknown[]).length === 0) &&
+            <Alert severity="info">No explicit propagating dependency relationships matched these filters.</Alert>}
+          {Array.isArray(dependencies.data?.items) && dependencies.data.items.length > 0 && (
+            <DataTable rows={dependencies.data.items as JsonObject[]} />
+          )}
+          {Boolean(dependencies.data?.truncated) && <Alert severity="warning" className="mt-3">Results were truncated by the traversal limit.</Alert>}
+          {Array.isArray(dependencies.data?.items) && (dependencies.data.items as JsonObject[]).some((item) => item.classification === "unclassified") &&
+            <Alert severity="info" className="mt-3">Unclassified relationships are excluded from semantic dependency traversal.</Alert>}
+        </Panel>
+      )}
+      {investigationMode === "impact" && (
+        <Panel title={scenario ? "Read-only disruption scenario" : "Impact analysis results"}>
+          <Feedback pending={impact.isFetching} error={impact.error} onRetry={() => void impact.refetch()} />
+          {!seeds.length && <Alert severity="info">Select or enter at least one seed entity.</Alert>}
+          {seeds.length > 0 && !impact.isFetching && !impact.error && !impact.data?.affected_entities &&
+            <Alert severity="info">No propagating dependencies matched the selected seeds and filters.</Alert>}
+          {impact.data && (
+            <>
+              <div className="toolbar mb-3">
+                <Chip label={`Affected: ${String(impact.data.affected_count ?? 0)}`} color="primary" variant="outlined" />
+                <Chip label={`Direct: ${String(impact.data.direct_count ?? 0)}`} variant="outlined" />
+                <Chip label={`Indirect: ${String(impact.data.indirect_count ?? 0)}`} variant="outlined" />
+                <Chip label={`Confirmed: ${String(impact.data.confirmed_count ?? 0)}`} variant="outlined" />
+              </div>
+              <Alert severity="info" className="mb-3">Potential exposure is not confirmed impact. No severity, probability or financial loss is inferred.</Alert>
+              {Array.isArray(impact.data.affected_entities) && <DataTable rows={impact.data.affected_entities as JsonObject[]} />}
+              {Boolean(impact.data.truncated) && <Alert severity="warning" className="mt-3">Results were truncated by the configured traversal limit.</Alert>}
+            </>
+          )}
+        </Panel>
+      )}
+      {investigationMode === "root-cause" && (
+        <Panel title="Root cause investigation">
+          <Feedback pending={rootCause.isFetching} error={rootCause.error} onRetry={() => void rootCause.refetch()} />
+          {!problems.length && <Alert severity="info">Select or enter at least one problem entity.</Alert>}
+          {problems.length > 0 && !rootCause.isFetching && !rootCause.error && (!Array.isArray(rootCause.data?.candidates) || rootCause.data.candidates.length === 0) &&
+            <Alert severity="info">No explicit dependency or causal relationships matched these problems.</Alert>}
+          {Array.isArray(rootCause.data?.candidates) && rootCause.data.candidates.length > 0 && (
+            <>
+              <Alert severity="info" className="mb-3">Connectivity and temporal relevance identify potential contributors only; causality requires recorded evidence.</Alert>
+              <DataTable rows={rootCause.data.candidates as JsonObject[]} />
+              {(rootCause.data.candidates as JsonObject[]).map((candidate, index) => (
+                <details className="mt-3" key={`${String(candidate.candidate)}-${index}`}>
+                  <summary className="cursor-pointer">{String(candidate.candidate)} — {String(candidate.classification)}</summary>
+                  <div className="mt-2 muted">{String(candidate.temporal_relevance ?? "unknown validity")} · {candidate.missing_evidence ? "Missing evidence" : "Evidence available"}</div>
+                  <pre className="text-xs mt-2 whitespace-pre-wrap">{JSON.stringify({ evidence: candidate.evidence, supporting_evidence: candidate.supporting_evidence, contradictory_evidence: candidate.contradictory_evidence, lineage: candidate.lineage, uncertainty: candidate.uncertainty, path: candidate.path }, null, 2)}</pre>
+                </details>
+              ))}
+            </>
+          )}
+          {Boolean(rootCause.data?.truncated) && <Alert severity="warning" className="mt-3">Results were truncated by the investigation limit.</Alert>}
+        </Panel>
+      )}
+      {investigationMode === "analytics" && (
+        <Panel title="Graph analytics">
+          <div className="toolbar mb-4">
+            <TextField select size="small" label="Algorithm" value={analyticsAlgorithm} onChange={(event) => setAnalyticsAlgorithm(event.target.value)}>
+              <MenuItem value="degree">Degree centrality — structural connectivity</MenuItem>
+              <MenuItem value="betweenness">Betweenness — bridge position</MenuItem>
+              <MenuItem value="closeness">Closeness — graph proximity</MenuItem>
+              <MenuItem value="pagerank">PageRank — linked importance</MenuItem>
+              <MenuItem value="communities">Communities — structural groups</MenuItem>
+              <MenuItem value="weak_components">Weak components — connectivity</MenuItem>
+              <MenuItem value="strong_components">Strong components — directed cycles</MenuItem>
+              <MenuItem value="density">Density — edge concentration</MenuItem>
+            </TextField>
+            <TextField select size="small" label="Graph mode" value={analyticsDirected ? "directed" : "undirected"} onChange={(event) => setAnalyticsDirected(event.target.value === "directed")}>
+              <MenuItem value="directed">Directed</MenuItem><MenuItem value="undirected">Undirected</MenuItem>
+            </TextField>
+            <TextField label="Top results" type="number" size="small" value={analyticsTopK} onChange={(event) => setAnalyticsTopK(Math.max(1, Math.min(500, Number(event.target.value) || 1)))} />
+          </div>
+          <Feedback pending={analytics.isFetching} error={analytics.error} onRetry={() => void analytics.refetch()} />
+          {analytics.data && <Alert severity="info" className="mb-3">Structural importance is not confirmed business risk. Qualified edges are handled according to the analytics scope.</Alert>}
+          {analytics.data && (() => { const payload = analytics.data as JsonObject; const results = payload.results as JsonObject | undefined; const rows = results?.[analyticsAlgorithm]; const summary = payload.scope && typeof payload.scope === "object" ? payload.scope as JsonObject : { density: String(payload.density ?? "") }; return <DataTable rows={(Array.isArray(rows) ? rows : [summary]) as JsonObject[]} />; })()}
+          {Boolean((analytics.data as JsonObject | undefined)?.truncated) && <Alert severity="warning" className="mt-3">Analytics results were truncated.</Alert>}
+          {Boolean((analytics.data as JsonObject | undefined)?.limitations) && <p className="muted mt-3">{String((analytics.data as JsonObject).limitations)}</p>}
+        </Panel>
+      )}
       <GraphQuestions key={questionScope} id={id} selection={selection} scope={questionScope}
-        enabled={enabled} showGraph={(result) => {
+        enabled={enabled} asOf={asOf} recordedAsOf={recordedAsOf} showGraph={(result) => {
           setEvidence({ scope: questionScope, graph: result });
           setRelationship("");
           setEntitySearchRevision((revision) => revision + 1);
@@ -292,7 +546,7 @@ export default function ExplorerPage() {
         </Alert>
       )}
       <EntityExplorer key={questionScope + "/" + entitySearchRevision}
-        enabled={enabled && tab === 0 && !!id} path={id ? sessionPath(id, "/graphs") : ""} selection={selection} fitKey={fit}>
+        enabled={enabled && tab === 0 && !!id} path={id ? sessionPath(id, "/graphs") : ""} selection={selection} fitKey={fit} direction={direction}>
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_330px] gap-5 mt-5">
         <Panel
           title="Graph workspace"
@@ -317,6 +571,7 @@ export default function ExplorerPage() {
                 onEdge={onEdge}
                 fitKey={fit}
                 path={highlightedPath}
+                analyticsScores={investigationMode === "analytics" ? analyticsScores : undefined}
               />
             )}
           </div>
@@ -367,10 +622,23 @@ export default function ExplorerPage() {
             </>}
           </>}
           {edge ? (
-            <Report value={edge} />
+            <>
+              <Tabs value={detailTab} onChange={(_, value) => setDetailTab(value)}>
+                <Tab value="properties" label="Properties" /><Tab value="timeline" label="Timeline" />
+                <Tab value="lineage" label="Lineage" /><Tab value="evidence" label="Evidence" /><Tab value="conflicts" label="Conflicts" />
+              </Tabs>
+              {detailTab === "properties" && <Alert severity="info" className="mt-3">Semantic category: {String(edgeProperties?.semantic_category ?? "unknown")} · Dependency direction: {String(edgeProperties?.dependency_direction ?? "none")} · Propagation: {String(edgeProperties?.propagation ?? "none")}</Alert>}
+              <Report value={detailTab === "properties" ? edge : explanation.data} />
+              <Feedback pending={explanation.isFetching} error={explanation.error} />
+            </>
           ) : selected ? (
             <>
-              <Report value={detail.data} />
+              <Tabs value={detailTab} onChange={(_, value) => setDetailTab(value)}>
+                <Tab value="properties" label="Properties" /><Tab value="timeline" label="Timeline" />
+                <Tab value="lineage" label="Lineage" /><Tab value="evidence" label="Evidence" /><Tab value="conflicts" label="Conflicts" />
+              </Tabs>
+              <Report value={detailTab === "properties" ? detail.data : explanation.data} />
+              <Feedback pending={explanation.isFetching} error={explanation.error} />
               <Button
                 className="mt-4"
                 variant="outlined"
@@ -519,7 +787,7 @@ export default function ExplorerPage() {
                   maxHops > 100
                 }
                 onClick={() =>
-                  setPathInput({ source, target, max_hops: maxHops })
+                    setPathInput({ source, target, max_hops: maxHops, direction })
                 }
               >
                 Find connection

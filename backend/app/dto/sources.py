@@ -49,6 +49,8 @@ class AssetView(StrictModel):
 
 class SelectionRequest(StrictModel):
     assets: list[str] = Field(min_length=1, max_length=200)
+    activate: bool = True
+    namespace: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,62}$")
 
 
 class PreviewRequest(StrictModel):
@@ -60,3 +62,14 @@ class PreviewRequest(StrictModel):
 class PreviewView(StrictModel):
     columns: list[ColumnInfo]
     rows: list[dict]
+
+class SourceManifestEntry(StrictModel):
+    source_id: str = Field(min_length=1, max_length=200)
+    namespace: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,62}$")
+    mode: Literal["structured", "documents"]
+    assets: list[str] = Field(default_factory=list, max_length=200)
+    ready: bool = False
+    name: str = ""
+
+class SourceManifestRequest(StrictModel):
+    sources: list[SourceManifestEntry] = Field(min_length=1, max_length=20)
