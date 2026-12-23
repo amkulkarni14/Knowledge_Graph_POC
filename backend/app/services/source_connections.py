@@ -15,6 +15,7 @@ from kg_pipeline.preprocessing.connectors.base import DataSource
 from kg_pipeline.preprocessing.connectors.csv_source import build_csv_source
 from kg_pipeline.preprocessing.connectors.postgres_source import PostgresSource
 from kg_pipeline.preprocessing.connectors.sample_source import SampleSource
+from kg_pipeline.preprocessing.connectors.composite_source import CompositeSource
 
 
 @dataclass
@@ -59,6 +60,14 @@ def _sample(_config):
 
 
 FACTORIES = {"postgres": _postgres, "sample": _sample, **provider_sources.FACTORIES}
+
+
+def composite_source(sources: list[tuple[str, object]]) -> CompositeSource:
+    """Build a validated namespace-scoped source for a composite workspace manifest."""
+    try:
+        return CompositeSource(sources)
+    except ValueError as exc:
+        raise ApiError(422, "invalid_composite_source", str(exc)) from None
 
 
 def _prepare(kind, name, open_source, *, discover):

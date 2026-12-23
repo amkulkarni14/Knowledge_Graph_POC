@@ -26,6 +26,9 @@ import networkx as nx
 
 from kg_pipeline.config import settings
 from kg_pipeline.core.context import PipelineContext
+from kg_pipeline.core.synchronization import build_manifest, ownership_from_graph
+from kg_pipeline.graph_builder.loaders.transaction import publication_lock
+from kg_pipeline.core.synchronization_history import append as append_sync_history, new_run_id
 
 _LABEL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,62}$")
 
@@ -71,6 +74,12 @@ def save_graph(G: nx.MultiDiGraph, validation: dict, quarantine: list, root: Pat
         json.dump(nx.node_link_data(G, edges="edges"), f, default=str)
     nx.write_graphml(_graphml_safe(G), out / "graph.graphml")
     (out / "quarantine.json").write_text(json.dumps(quarantine, indent=1, default=str), encoding="utf-8")
+    sync_manifest = G.graph.get("sync_manifest")
+    ownership = G.graph.get("ownership")
+    if sync_manifest is not None:
+        (out / "sync_manifest.json").write_text(json.dumps(sync_manifest, indent=2, sort_keys=True), encoding="utf-8")
+    if ownership is not None:
+        (out / "ownership.json").write_text(json.dumps(ownership, indent=2, sort_keys=True), encoding="utf-8")
 
     manifest = {
         "build_id": build_id, "ontology_id": G.graph["ontology_id"],
@@ -84,6 +93,8 @@ def save_graph(G: nx.MultiDiGraph, validation: dict, quarantine: list, root: Pat
         "quarantined": len(quarantine),
         "files": {p.name: _sha256(p) for p in sorted(out.iterdir())},
         "published": bool(validation["ok"]),
+        "sync_manifest_version": sync_manifest.get("version") if sync_manifest else None,
+        "ownership_version": ownership.get("version") if ownership else None,
     }
     if digest := G.graph.get("ontology_validation_digest"):
         manifest["ontology_validation_digest"] = digest
@@ -170,14 +181,36 @@ def push_to_neo4j(G: nx.MultiDiGraph, uri: str, user: str, password: str, batch:
     return counts
 
 
-def run(ctx: PipelineContext, neo4j: dict | None = None) -> dict:
+def _run(ctx: PipelineContext, neo4j: dict | None = None) -> dict:
     if ctx.graph is None or ctx.graph_report is None:
         raise RuntimeError("Stages 14 and 15 must run first")
+    history_run = new_run_id()
+    candidate_sync = build_manifest(ctx)
+    candidate_sync["snapshot"] = {"ontology_id": ctx.graph.graph.get("ontology_id")}
+    ownership = ownership_from_graph(ctx)
+    state_fingerprint = hashlib.sha256(json.dumps({"sync": candidate_sync, "ownership": ownership,
+                                                   "nodes": ctx.graph.number_of_nodes(),
+                                                   "edges": ctx.graph.number_of_edges()}, sort_keys=True, default=str).encode()).hexdigest()
+    current = current_build(ctx.graph.graph["ontology_id"])
+    if current:
+        current_path = Path(settings.graph_store_dir) / ctx.graph.graph["ontology_id"] / current / "manifest.json"
+        if current_path.exists() and json.loads(current_path.read_text(encoding="utf-8")).get("state_fingerprint") == state_fingerprint:
+            return json.loads(current_path.read_text(encoding="utf-8"))
+    ctx.graph.graph["sync_manifest"] = candidate_sync
+    ctx.graph.graph["ownership"] = ownership
     manifest = save_graph(ctx.graph, ctx.graph_report, ctx.build_stats["quarantine"])
     if manifest["published"]:
+        candidate_sync["snapshot"] = {"ontology_id": manifest["ontology_id"], "build_id": manifest["build_id"]}
+        sync_path = Path(manifest["path"]) / "sync_manifest.json"
+        sync_path.write_text(json.dumps(candidate_sync, indent=2, sort_keys=True), encoding="utf-8")
+        manifest["files"]["sync_manifest.json"] = _sha256(sync_path)
+        (Path(manifest["path"]) / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
+        ctx.sync_manifest = candidate_sync
         reloaded = load_graph(manifest["ontology_id"], manifest["build_id"])
         manifest["reload_check"] = (reloaded.number_of_nodes() == ctx.graph.number_of_nodes()
                                     and reloaded.number_of_edges() == ctx.graph.number_of_edges())
+        manifest["state_fingerprint"] = state_fingerprint
+        (Path(manifest["path"]) / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
         ctx.log(16, f"Snapshot {manifest['build_id']} saved and marked CURRENT "
                     f"(reload check {'ok' if manifest['reload_check'] else 'FAILED'})")
     else:
@@ -187,5 +220,16 @@ def run(ctx: PipelineContext, neo4j: dict | None = None) -> dict:
         manifest["neo4j"] = push_to_neo4j(ctx.graph, **neo4j)
         ctx.log(16, f"Pushed to Neo4j: {manifest['neo4j']}")
     ctx.snapshot = manifest
+    append_sync_history(settings.graph_store_dir, ctx.source_info.get("workspace_id", ctx.graph.graph.get("ontology_id", "default")),
+                        {"run_id": history_run, "status": "completed" if manifest["published"] else "failed",
+                         "snapshot": {"ontology_id": manifest.get("ontology_id"), "build_id": manifest.get("build_id")} if manifest["published"] else None,
+                         "summary": {"nodes": manifest.get("nodes", 0), "edges": manifest.get("edges", 0)},
+                         "failure": None if manifest["published"] else "candidate validation failed"})
     ctx.mark_done(16)
     return manifest
+
+
+def run(ctx: PipelineContext, neo4j: dict | None = None) -> dict:
+    workspace = ctx.source_info.get("workspace_id", (ctx.graph or {}).graph.get("ontology_id", "default"))
+    with publication_lock(workspace):
+        return _run(ctx, neo4j)

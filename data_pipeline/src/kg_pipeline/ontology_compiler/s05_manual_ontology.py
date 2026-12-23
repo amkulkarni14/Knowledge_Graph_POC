@@ -51,27 +51,37 @@ def draft_from_schema(ctx: PipelineContext, ontology_id: str, namespace: str, na
     sensitive = set(ctx.scope.sensitive_columns) if ctx.scope else set()
     draft = draft_from_catalog(ctx.catalog, kinds, ontology_id=ontology_id, namespace=namespace, name=name,
                                author=author, sensitive_columns=sensitive)
-    if ctx.source_info.get("mode") == "documents":
+    # Canonical document tables may be one member of a composite source.  Keep
+    # their dynamic relationship mappings in that mode as well; otherwise the
+    # generic catalog drafter leaves document transport tables unconnected.
+    document_relationship_tables = [name for name in ctx.catalog.tables
+                                    if name.startswith("docs.relationship_") or "__docs__relationship_" in name]
+    if (ctx.source_info.get("mode") in {"documents", "composite"} or document_relationship_tables):
         from kg_pipeline.core.ontology_models import Cardinality, RelationshipDef, RelationshipMapping
-        classes = [item for item in draft.ontology.classes if not item.mapping.source_table.startswith("docs.relationship_")]
-        by_type = {item.mapping.source_table.removeprefix("docs.entity_"): item.name for item in classes if item.mapping}
+        def document_table_name(table):
+            if "__docs__" not in table:
+                return table
+            suffix = table.split("__docs__", 1)[1]
+            return f"docs.{suffix}" if suffix.startswith(("entity_", "relationship_")) else suffix
+        classes = [item for item in draft.ontology.classes
+                   if not document_table_name(item.mapping.source_table).startswith("docs.relationship_")]
+        by_type = {document_table_name(item.mapping.source_table).removeprefix("docs.entity_"): item.name
+                   for item in classes if item.mapping and document_table_name(item.mapping.source_table).startswith("docs.entity_")}
         relationships = []
-        for table in sorted(ctx.catalog.tables):
-            if not table.startswith("docs.relationship_"):
+        for table in sorted(document_relationship_tables):
+            logical_table = document_table_name(table)
+            if not logical_table.startswith("docs.relationship_"):
                 continue
-            relationship_parts = table.removeprefix("docs.relationship_").split("__")
+            relationship_parts = logical_table.removeprefix("docs.relationship_").split("__")
             if len(relationship_parts) != 3:
                 continue
             relationship_type, source_type, target_type = relationship_parts
             relationship_type = relationship_type.upper()
             table_columns = list(ctx.catalog.table(table).columns)
-            rows = list(ctx.source.iter_batches(table, table_columns, ["relationship_id"]))
-            if not rows:
-                continue
-            sample = rows[0][0] if rows and rows[0] else None
-            if not sample:
-                continue
-            all_columns = {column for batch in rows for row in batch for column in row}
+            # Build the mapping from the validated catalog.  Reading rows here
+            # made composite document tables disappear when the source adapter
+            # used a namespaced key projection; stage 11 is the first data read.
+            all_columns = set(table_columns)
             property_columns = sorted(column for column in all_columns
                                       if column not in {"relationship_id", "source_id", "target_id",
                                                         "source_type", "target_type", "relationship_type",

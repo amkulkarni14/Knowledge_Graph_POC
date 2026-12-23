@@ -79,6 +79,7 @@ export function RelationshipInspector({ rel, entities, tables, change, remove }:
   rel: Relationship; entities: Entity[]; tables: Tables;
   change: (rel: Relationship) => boolean; remove: () => void;
 }) {
+  const semantic = rel as Relationship & Record<string, unknown>;
   const map = rel.mapping;
   const columns = Object.keys(tables[map?.table ?? ""]?.columns ?? {});
   const [conflict, setConflict] = useState(false);
@@ -90,6 +91,20 @@ export function RelationshipInspector({ rel, entities, tables, change, remove }:
       onRename={(name) => change({ ...rel, name })} />
     <TextField size="small" label="Description" value={rel.description ?? ""} multiline
       onChange={(e) => update({ ...rel, description: e.target.value })} />
+    <TextField size="small" label="Semantic category" select value={String(semantic.semantic_category ?? "unknown")}
+      onChange={(e) => update({ ...rel, semantic_category: e.target.value, ...(e.target.value === "unknown" ? { dependency_direction: "none", propagation: "none" } : {}) } as Relationship)}>
+      {["dependency", "association", "containment", "causal", "temporal", "unknown"].map((value) => <MenuItem key={value} value={value}>{value}</MenuItem>)}
+    </TextField>
+    <TextField size="small" label="Dependency direction" select value={String(semantic.dependency_direction ?? "none")}
+      onChange={(e) => update({ ...rel, dependency_direction: e.target.value } as Relationship)}>
+      {["source_to_target", "target_to_source", "bidirectional", "none"].map((value) => <MenuItem key={value} value={value}>{value}</MenuItem>)}
+    </TextField>
+    <TextField size="small" label="Impact propagation" select value={String(semantic.propagation ?? "none")}
+      onChange={(e) => update({ ...rel, propagation: e.target.value } as Relationship)}>
+      {["forward", "reverse", "both", "none"].map((value) => <MenuItem key={value} value={value}>{value}</MenuItem>)}
+    </TextField>
+    <TextField size="small" label="Semantic interpretation" value={String(semantic.semantic_interpretation ?? "")} multiline
+      onChange={(e) => update({ ...rel, semantic_interpretation: e.target.value } as Relationship)} />
     {(["source_class", "target_class"] as const).map((side) => <TextField key={side} size="small" select
       label={side === "source_class" ? "Source entity" : "Target entity"} value={rel[side]}
       onChange={(e) => update({ ...rel, [side]: e.target.value })}>

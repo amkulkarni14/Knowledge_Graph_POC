@@ -3,13 +3,41 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+import networkx as nx
 from groq import AuthenticationError
 
 from backend.app.core.config import ApiSettings  # initializes pipeline import path
 from backend.app.exceptions.handlers import ApiError
 from backend.app.services import graph_intelligence
 from backend.app.services.graph_exports import graphml_rows
-from backend.app.services.graph_intelligence import draft_query, grounded_answer, structural_insights
+from backend.app.services.graph_intelligence import draft_query, grounded_answer, structural_insights, graph_analytics
+from backend.app.api.graphs import _analytics_request
+
+
+def test_graph_analytics_collapses_qualified_edges_deterministically():
+    graph = nx.MultiDiGraph()
+    graph.add_edges_from([("A", "B", "primary"), ("A", "B", "backup"), ("B", "C", "next")])
+    result = graph_analytics(graph)
+    assert result == graph_analytics(graph)
+    assert result["scope"]["qualified_edges_collapsed"] == 1
+    assert result["centrality"]["out_degree"][0]["node_id"] == "A"
+
+
+def test_graph_analytics_filters_and_reports_isolates():
+    graph = nx.MultiDiGraph()
+    graph.add_nodes_from(["A", "B", "C", "I"])
+    graph.add_edge("A", "B", key="x", type="X")
+    graph.add_edge("B", "C", key="y", type="Y")
+    result = graph_analytics(graph, relationship_type="X")
+    assert result["scope"]["edges"] == 1
+    assert result["isolated_entities"] == ["C", "I"]
+    assert result["density"] == pytest.approx(1 / 12)
+
+
+def test_graph_analytics_api_rejects_invalid_algorithm_before_loading_graph():
+    with pytest.raises(Exception) as error:
+        _analytics_request(None, {"algorithm": "not-an-algorithm"})
+    assert getattr(error.value, "code", None) == "invalid_algorithm"
 from backend.app.services.graphml_import import read_graphml, summarize
 from kg_pipeline.core.ontology_models import Cardinality, DataType
 

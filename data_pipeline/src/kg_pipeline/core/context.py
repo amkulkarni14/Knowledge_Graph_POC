@@ -62,6 +62,7 @@ class PipelineContext:
     build_stats: Any = None
     graph_report: Any = None
     snapshot: Any = None               # manifest dict
+    sync_manifest: dict | None = None
 
     source_version: int = 0            # bumped whenever Stage 2 connects to a (new) source
 
@@ -80,6 +81,7 @@ class PipelineContext:
         self.validated_ontology = self.ontology_validation_digest = None
         self.extraction = self.dq_report = self.clean = self.graph = None
         self.build_stats = self.graph_report = self.snapshot = None
+        self.sync_manifest = None
 
     def log(self, stage: int, message: str, level: str = "info") -> None:
         self.events.append({"time": datetime.now().strftime("%H:%M:%S"), "stage": stage,

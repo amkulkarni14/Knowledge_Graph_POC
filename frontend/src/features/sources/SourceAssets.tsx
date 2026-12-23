@@ -18,15 +18,18 @@ export function SourceAssets({
   candidate,
   active,
   changed,
+  composite = false,
 }: {
   candidate: Connection;
   active: boolean;
   changed: () => void;
+  composite?: boolean;
 }) {
   const { id } = useWorkspace();
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
+  const [namespace, setNamespace] = useState(candidate.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "source");
   const previewed = useRef("");
   const assets = useData(
     ["source-assets", candidate.id, offset, search],
@@ -38,7 +41,7 @@ export function SourceAssets({
     { invalidate: false },
   );
   const confirm = useAction((session) =>
-    guidedSources.select(session, candidate.id, selected),
+    guidedSources.select(session, candidate.id, selected, !composite, namespace),
   );
   const cancel = useAction(
     (session) => guidedSources.cancel(session, candidate.id),
@@ -49,6 +52,13 @@ export function SourceAssets({
   return (
     <Panel title="Data discovery and selection">
       <div className="form-stack">
+        <TextField
+          label="Source namespace"
+          value={namespace}
+          disabled={busy || !composite}
+          onChange={(event) => setNamespace(event.target.value)}
+          helperText={composite ? "Unique prefix used in the combined schema" : undefined}
+        />
         <TextField
           label="Search assets"
           value={search}

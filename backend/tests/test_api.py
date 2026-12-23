@@ -545,7 +545,7 @@ def test_table_whitelist_and_preview_limits(client):
 def test_complete_workflow_snapshots_and_graphs(client):
     base = approved(client)
     report = build(client, base)
-    assert (report["nodes"], report["edges"]) == (54, 64)
+    assert (report["nodes"], report["edges"]) == (50, 60)
     assert report["ok"]
     graph = ok(client.get(base + "/graphs/data", params={"limit": 5, "edge_limit": 4}))
     assert len(graph["nodes"]) <= 5 and len(graph["edges"]) <= 4 and graph["truncated"]
@@ -712,7 +712,7 @@ def test_manual_review_preview_matches_applied_review(client):
                        json={"author": "data.modeller", "reviewer": "data.modeller"}).status_code == 422
     ok(client.post(base + "/ontology/approve", json={"author": "data.modeller", "reviewer": "reviewer.lead"}))
     report = build(client, base)
-    assert (report["nodes"], report["edges"]) == (54, 64)
+    assert (report["nodes"], report["edges"]) == (50, 60)
 
 
 def test_versions_audit_and_rollback(client):

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Autocomplete,
@@ -153,6 +153,9 @@ function SourceConnectionPage() {
     staleTime: Infinity,
   });
   const active = useData(["sources"], (signal) => sourcesApi.read(id, signal));
+  const sourceManifest = useData(["source-manifest"], (signal) => sourcesApi.manifest(id, signal));
+  const activateManifest = useAction(sourcesApi.activateManifest);
+  const removeManifest = useMutation({ mutationFn: (namespace: string) => sourcesApi.removeManifestSource(id, namespace) });
   const pendingKey = ["source-candidate"];
   const pending = useData(pendingKey, (signal) =>
     guidedSources.candidate(id, signal),
@@ -268,6 +271,22 @@ function SourceConnectionPage() {
         title="Data Sources"
         description="Connect, discover and prepare your data for knowledge graph construction."
       />
+      <Panel title="Workspace Sources">
+        <Feedback pending={sourceManifest.isLoading} error={sourceManifest.error} />
+        {sourceManifest.data?.length ? <div className="source-manifest-list">
+          {sourceManifest.data.map((item) => <div className="source-manifest-item" key={`${item.namespace}:${item.source_id}`}>
+            <strong>{String(item.name || item.source_id)}</strong><span>{String(item.namespace)}</span><span>{String(item.mode)}</span>
+            <span>{Array.isArray(item.assets) ? `${item.assets.length} assets` : "Assets unavailable"}</span>
+            <span className={item.ready ? "status-pill success" : "status-pill blocked"}>{item.ready ? "Ready" : "Not ready"}</span>
+            <Button size="small" onClick={() => removeManifest.mutate(String(item.namespace), { onSuccess: () => client.invalidateQueries({ queryKey: ["workspace", id, "source-manifest"] }) })}>Remove</Button>
+          </div>)}
+        </div> : <p className="muted">No composite source manifest has been configured.</p>}
+        {!!sourceManifest.data?.length && <Button variant="contained" disabled={activateManifest.isPending || sourceManifest.data.some((item) => !item.ready)}
+          onClick={() => activateManifest.mutate(undefined, { onSuccess: () => client.invalidateQueries({ queryKey: ["workspace", id] }) })}>
+          Confirm &amp; Continue with selected sources
+        </Button>}
+        <Feedback pending={activateManifest.isPending} error={activateManifest.error ?? removeManifest.error} />
+      </Panel>
       <Panel title="Select Data Source Type">
         <Box role="radiogroup" aria-label="Select Data Source Type"
           sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 2 }}>
@@ -520,6 +539,7 @@ function SourceConnectionPage() {
             key={candidate.id}
             candidate={candidate}
             active={configured}
+            composite={true}
             changed={refreshCandidate}
           />
         </div>

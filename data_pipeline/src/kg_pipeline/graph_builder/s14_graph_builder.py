@@ -20,6 +20,8 @@ from kg_pipeline.core.entity_metadata import entity_metadata
 from kg_pipeline.preprocessing.transform import CoercionError
 from kg_pipeline.preprocessing.transform import canon_key
 from kg_pipeline.preprocessing.transform import coerce
+from kg_pipeline.core.synchronization import source_record_id
+from kg_pipeline.core.lineage import normalize_lineage
 
 
 def run(ctx: PipelineContext) -> nx.MultiDiGraph:
@@ -30,8 +32,37 @@ def run(ctx: PipelineContext) -> nx.MultiDiGraph:
     stats = {"classes": {}, "relationships": {}}
     quarantine = list(clean.quarantine)
 
-    # PASS 1 - nodes
+    hidden = set(entity_metadata(onto, ctx.scope.sensitive_columns if ctx.scope else ()).get("hidden_properties", ()))
+    # PASS 1 - nodes. Conflict history follows the node, but sensitive property
+    # values are removed from the conflict envelope just like their live value.
     for nid, attrs in clean.records.items():
+        attrs = dict(attrs)
+        metadata = attrs.get("__kg_metadata", {})
+        if isinstance(metadata, str):
+            import json
+            try: metadata = json.loads(metadata)
+            except (TypeError, ValueError): metadata = {}
+        if isinstance(metadata, dict):
+            aliases = metadata.setdefault("aliases", [])
+            aliases = aliases if isinstance(aliases, list) else [aliases]
+            for name, value in attrs.items():
+                if "alias" in str(name).casefold():
+                    values = value if isinstance(value, list) else [value]
+                    aliases.extend(item for item in values if item is not None)
+            metadata["aliases"] = sorted(set(aliases))
+            attrs["__kg_metadata"] = metadata
+            # Expose the canonical envelope under the graph-safe property name
+            # used by snapshot/API consumers; keep the source key for compatibility.
+            attrs["kg_metadata"] = metadata
+            normalized = normalize_lineage(
+                attrs["__kg_metadata"], source_namespace=ctx.source_info.get("name", "source"),
+                source_type=ctx.source_info.get("mode"), asset=attrs.get("source_table"),
+                record_id=attrs.get("source_record_id") or attrs.get("source_key"))
+            attrs["__kg_metadata"]["lineage_records"] = normalized["lineage"].get("records", [])
+            attrs["kg_metadata"]["lineage_records"] = attrs["__kg_metadata"]["lineage_records"]
+        if isinstance(attrs.get("property_conflicts"), dict):
+            attrs["property_conflicts"] = {key: value for key, value in attrs["property_conflicts"].items()
+                                            if key.casefold() not in {item.casefold() for item in hidden}}
         G.add_node(nid, **attrs)
     for name, s in clean.stats.items():
         stats["classes"][name] = {"rows": s["rows"], "created": s["nodes"], "merged": s["merged"],
@@ -78,13 +109,28 @@ def run(ctx: PipelineContext) -> nx.MultiDiGraph:
                     quarantine.append({"stage": "edge", "class": rel.key, "table": mp.table,
                                        "key": f"{'|'.join(s)} -> {'|'.join(t)}", "reason": str(e)})
                     continue
-                key = rel.name if not rel.multi_edge else \
-                    f"{rel.name}#{'|'.join(str(row[c]) for c in row_key_cols)}"
+                # Canonical document relationship rows carry a semantic primary key
+                # (relationship type, endpoints, qualifiers and canonical id). Keep
+                # that key even when the generated ontology did not mark the relation
+                # as multi-edge; otherwise distinct qualified facts collapse into a
+                # weighted duplicate edge.
+                document_edge = (mp.table.startswith("docs.relationship_")
+                                 or "__docs__relationship_" in mp.table)
+                key = (f"{rel.name}#{'|'.join(str(row[c]) for c in row_key_cols)}"
+                       if rel.multi_edge or document_edge else rel.name)
                 if G.has_edge(u, v, key):                   # same pair again (e.g. after an entity merge)
                     G.edges[u, v, key]["weight"] += 1
                     st["duplicates"] += 1
                     continue
-                G.add_edge(u, v, key=key, type=rel.name, weight=1, source_table=mp.table, **props)
+                edge_record_id = source_record_id(ctx.source_info.get("name", "source"), mp.table,
+                                                  "|".join(str(row[c]) for c in row_key_cols))
+                edge_lineage = normalize_lineage({}, source_namespace=ctx.source_info.get("name", "source"),
+                                                 source_type=ctx.source_info.get("mode"), asset=mp.table,
+                                                 record_id=edge_record_id)
+                G.add_edge(u, v, key=key, type=rel.name, weight=1, semantic_category=rel.semantic_category,
+                           dependency_direction=rel.dependency_direction, propagation=rel.propagation,
+                           semantic_interpretation=rel.semantic_interpretation, source_table=mp.table,
+                           source_record_id=edge_record_id, lineage_records=edge_lineage["lineage"].get("records", []), **props)
                 st["created"] += 1
         ctx.log(14, f"Pass 2: {rel.key}: {st['created']} edges"
                     + (f", {st['dangling']} dangling" if st["dangling"] else "")
@@ -101,7 +147,8 @@ def run(ctx: PipelineContext) -> nx.MultiDiGraph:
     if ctx.source_info.get("mode") == "documents":
         G.graph["local_documents"] = True
     ctx.graph = G
-    ctx.build_stats = {**stats, "quarantine": quarantine}
+    ctx.build_stats = {**stats, "quarantine": quarantine,
+                       "merge_provenance": list(getattr(clean, "merges", []))}
     ctx.log(14, f"NetworkX MultiDiGraph built: {G.number_of_nodes()} nodes, {G.number_of_edges()} edges")
     ctx.mark_done(14)
     return G

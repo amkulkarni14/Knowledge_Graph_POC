@@ -6,7 +6,7 @@ from kg_pipeline.preprocessing import s02_connect
 from kg_pipeline.preprocessing.connectors.csv_source import CsvUpload, UploadLimits, ALLOWED_EXTENSIONS
 from backend.app.core.dependencies import CurrentSession
 from backend.app.dto.models import Page, PostgresRequest, Result
-from backend.app.dto.sources import AssetView, ConnectionRequest, ConnectionView, Connector, ConnectorSpec, PreviewRequest, PreviewView, SelectionRequest
+from backend.app.dto.sources import AssetView, ConnectionRequest, ConnectionView, Connector, ConnectorSpec, PreviewRequest, PreviewView, SelectionRequest, SourceManifestEntry, SourceManifestRequest
 from backend.app.exceptions.handlers import ApiError
 from backend.app.services.workflow import execute, operation
 from backend.app.services import provider_sources, source_connections as connectors
@@ -74,6 +74,97 @@ def status(session: CurrentSession):
     with operation(session):
         return {"data": session.ctx.source_info}
 
+@router.get("/manifest", response_model=Result[list[dict]])
+def manifest(session: CurrentSession):
+    return {"data": session.ctx.source_info.get("manifest", [])}
+
+@router.put("/manifest", response_model=Result[list[dict]])
+def save_manifest(body: SourceManifestRequest, session: CurrentSession):
+    entries = [item.model_dump(mode="json") for item in body.sources]
+    namespaces = [item["namespace"].casefold() for item in entries]
+    if len(namespaces) != len(set(namespaces)):
+        raise ApiError(422, "duplicate_source_namespace", "Source namespaces must be unique.")
+    if any(not item["ready"] for item in entries):
+        raise ApiError(409, "source_not_ready", "Every manifest source must be ready before activation.")
+    with operation(session):
+        session.ctx.source_info = {**session.ctx.source_info, "manifest": entries}
+        session.checkpoint()
+        return {"data": entries}
+
+@router.post("/manifest/activate", response_model=Result[dict])
+def activate_manifest(session: CurrentSession):
+    """Atomically activate the validated workspace manifest from live candidates."""
+    entries = session.ctx.source_info.get("manifest", [])
+    previous_manifest = list(session.ctx.source_info.get("active_manifest", entries))
+    if not entries:
+        raise ApiError(409, "source_manifest_empty", "Add and select at least one source first.")
+    if any(not item.get("ready") for item in entries):
+        raise ApiError(409, "source_not_ready", "Every selected source must be ready before activation.")
+    selected = []
+    opened = []
+    try:
+        for item in entries:
+            if item.get("mode") == "documents":
+                source = session.source_candidates.get("documents")
+                if source is None and session.ctx.source_info.get("mode") in {"documents", "composite"}:
+                    source = session.ctx.source
+                if source is None:
+                    raise ApiError(409, "source_not_connected", "The document source is not connected.")
+                selected.append((item["namespace"], source))
+                continue
+            candidate = session.source_candidates.get(str(item["source_id"]))
+            if candidate is None:
+                raise ApiError(409, "source_not_connected", "Reconnect the structured source before activation.")
+            chosen = connectors.SelectedSource(candidate, item.get("assets", []))
+            opened.append(chosen)
+            selected.append((item["namespace"], chosen))
+        if len(selected) == 1:
+            source = selected[0][1]
+            info = {**session.ctx.source_info, "mode": entries[0]["mode"], "assets": entries[0].get("assets", [])}
+        else:
+            source = connectors.composite_source(selected)
+            catalog = source.introspect_schema()
+            info = {"mode": "composite", "name": "Combined workspace sources", "assets": list(catalog.tables),
+                    "asset_count": len(catalog.tables), "manifest": entries, "read_only": True}
+        execute(session, 2, s02_connect.activate_source, source=source, info=info)
+        session.ctx.source_info["manifest"] = entries
+        session.ctx.source_info["active_manifest"] = entries
+        session.source_candidate = None
+        session.checkpoint()
+        return {"data": info}
+    except ApiError:
+        for item in opened: connectors.close(item)
+        session.ctx.source_info["manifest"] = previous_manifest
+        session.ctx.source_info["active_manifest"] = previous_manifest
+        session.checkpoint()
+        raise
+    except Exception:
+        for item in opened: connectors.close(item)
+        session.ctx.source_info["manifest"] = previous_manifest
+        session.ctx.source_info["active_manifest"] = previous_manifest
+        session.checkpoint()
+        raise ApiError(502, "source_activation_failed", "The combined source could not be activated; the previous source remains active.") from None
+
+@router.post("/manifest/source", response_model=Result[list[dict]])
+def add_manifest_source(body: SourceManifestEntry, session: CurrentSession):
+    entries = list(session.ctx.source_info.get("manifest", []))
+    if any(str(item.get("namespace", "")).casefold() == body.namespace.casefold() for item in entries):
+        raise ApiError(422, "duplicate_source_namespace", "Source namespaces must be unique.")
+    entries.append(body.model_dump(mode="json"))
+    session.ctx.source_info = {**session.ctx.source_info, "manifest": entries}
+    session.checkpoint()
+    return {"data": entries}
+
+@router.delete("/manifest/{namespace}", response_model=Result[list[dict]])
+def remove_manifest_source(namespace: str, session: CurrentSession):
+    entries = list(session.ctx.source_info.get("manifest", []))
+    kept = [item for item in entries if str(item.get("namespace", "")).casefold() != namespace.casefold()]
+    if len(kept) == len(entries):
+        raise ApiError(404, "source_not_found", "The source namespace is not configured.")
+    session.ctx.source_info = {**session.ctx.source_info, "manifest": kept}
+    session.checkpoint()
+    return {"data": kept}
+
 
 @router.get("/schema", response_model=Result[dict[str, list[str]]])
 def confirmed_schema(session: CurrentSession):
@@ -103,19 +194,23 @@ def health(session: CurrentSession):
 
 
 def discard_candidate(session):
-    connectors.close(session.source_candidate)
+    if session.source_candidate is not None:
+        connectors.close(session.source_candidate)
+        session.source_candidates.pop(str(session.source_candidate.info.id), None)
     session.source_candidate = None
 
 
 def remember(session, candidate):
-    discard_candidate(session)
+    if session.source_candidate is not None:
+        connectors.close(session.source_candidate)
     session.source_candidate = candidate
+    session.source_candidates[str(candidate.info.id)] = candidate
     return candidate.info
 
 
 def candidate_for(session, connection_id):
-    candidate = session.source_candidate
-    if candidate is None or candidate.info.id != connection_id:
+    candidate = session.source_candidates.get(str(connection_id))
+    if candidate is None:
         raise ApiError(404, "source_connection_not_found", "This connection is unavailable in the workspace")
     return candidate
 
@@ -222,8 +317,17 @@ def select(connection_id: UUID, body: SelectionRequest, session: CurrentSession)
             status["links"] = [{"from": report.table, **link} for report in reports for link in report.link_specs
                                if link["to_table"] in body.assets]
             status["warnings"] = candidate.source.warnings
+        if not body.activate:
+            entry = SourceManifestEntry(source_id=str(info.id), namespace=body.namespace or f"source_{str(info.id)[:8]}",
+                                        mode="structured", assets=body.assets, ready=True, name=info.name)
+            entries = list(session.ctx.source_info.get("manifest", []))
+            if any(item.get("namespace", "").casefold() == entry.namespace.casefold() for item in entries):
+                raise ApiError(422, "duplicate_source_namespace", "Source namespaces must be unique.")
+            session.ctx.source_info = {**session.ctx.source_info, "manifest": [*entries, entry.model_dump(mode="json")]}
+            session.checkpoint()
+            return {"data": info}
         execute(session, 2, s02_connect.activate_source, source=selected, info=status)
-        session.source_candidate = None
+        session.source_candidate = None if session.source_candidate is candidate else session.source_candidate
         with session.status_lock:
             session.job = None
         return {"data": info}

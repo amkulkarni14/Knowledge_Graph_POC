@@ -1,6 +1,7 @@
 """Versioned, domain-independent intermediate knowledge representation."""
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from kg_pipeline.core.temporal import normalize_temporal
 
 SCHEMA_VERSION = "kgstudio.canonical-knowledge/v1"
 
@@ -20,7 +21,12 @@ class Entity(BaseModel):
     confidence: float = Field(ge=0, le=1)
     negated: bool = False
     uncertain: bool = False
-    temporal: dict[str, str | None] = Field(default_factory=dict)
+    temporal: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def normalize_temporal_metadata(self):
+        self.temporal = normalize_temporal(self.temporal)
+        return self
 
 class Relationship(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -33,7 +39,12 @@ class Relationship(BaseModel):
     confidence: float = Field(ge=0, le=1)
     negated: bool = False
     uncertain: bool = False
-    temporal: dict[str, str | None] = Field(default_factory=dict)
+    temporal: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def normalize_temporal_metadata(self):
+        self.temporal = normalize_temporal(self.temporal)
+        return self
 
 class KnowledgeDocument(BaseModel):
     model_config = ConfigDict(extra="forbid")

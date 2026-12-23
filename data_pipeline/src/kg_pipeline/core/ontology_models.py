@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 CLASS_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9_]{0,62}$")      # PascalCase
 ATTR_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")          # snake_case
@@ -122,7 +122,21 @@ class RelationshipDef(BaseModel):
     properties: list[AttributeDef] = []
     mapping: Optional[RelationshipMapping] = None
     description: str = ""
+    semantic_category: Literal["dependency", "association", "containment", "causal", "temporal", "unknown"] = "unknown"
+    dependency_direction: Literal["source_to_target", "target_to_source", "bidirectional", "none"] = "none"
+    propagation: Literal["forward", "reverse", "both", "none"] = "none"
+    semantic_interpretation: str = ""
     origin: Origin = Origin.MANUAL
+
+    @model_validator(mode="after")
+    def validate_semantics(self):
+        if self.semantic_category == "unknown" and (self.dependency_direction != "none" or self.propagation != "none"):
+            raise ValueError("unknown relationships cannot define dependency direction or propagation")
+        if self.semantic_category not in {"dependency", "causal"} and (self.dependency_direction != "none" or self.propagation != "none"):
+            raise ValueError("only dependency and causal relationships may define propagation semantics")
+        if self.propagation != "none" and self.dependency_direction == "none":
+            raise ValueError("propagation requires an explicit dependency direction")
+        return self
 
     @field_validator("name")
     @classmethod

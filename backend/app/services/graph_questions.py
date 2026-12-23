@@ -1,6 +1,7 @@
 """Execute a validated, finite query vocabulary against the workspace graph."""
 from itertools import islice
 from collections import Counter, deque
+import re
 import os
 import re
 from functools import partial
@@ -650,6 +651,47 @@ def execute(graph, plan, schema):
         summary = f"The graph contains {count:,} entities, {graph.number_of_edges():,} relationships and {isolated:,} isolated entities."
     return {"plan": plan, "count": count, "graph": view, "rows": rows, "followups": followups(schema),
             "explanation": summary, "explanation_source": "calculated"}
+
+
+def temporal_lineage_answer(question, graph, *, snapshot=None, hidden=None):
+    """Answer structured temporal/lineage intents locally from recorded metadata."""
+    text = question.casefold()
+    intents = []
+    if any(word in text for word in ("historical", "history", "as of", "point in time", "valid")):
+        intents.append("historical")
+    if any(word in text for word in ("lineage", "source", "where did", "origin")):
+        intents.append("lineage")
+    if any(word in text for word in ("evidence", "why", "conflict", "resolved", "merge", "confidence", "uncertain", "negated")):
+        intents.append("explainability")
+    if any(word in text for word in ("compare", "changed", "change history", "difference")):
+        intents.append("comparison")
+    if not intents:
+        return None
+    hidden = {str(item).casefold() for item in (hidden or set())}
+    rows = []
+    for node, attrs in graph.nodes(data=True):
+        metadata = attrs.get("__kg_metadata") or {}
+        if "historical" in intents and metadata.get("temporal"):
+            rows.append({"entity": str(node), "temporal": metadata["temporal"]})
+        if "lineage" in intents:
+            lineage = metadata.get("lineage_records", metadata.get("lineage"))
+            if lineage:
+                rows.append({"entity": str(node), "lineage": lineage})
+        if "explainability" in intents:
+            evidence = metadata.get("evidence", [])
+            conflicts = {key: value for key, value in metadata.get("property_conflicts", {}).items()
+                         if str(key).casefold() not in hidden}
+            if evidence or conflicts or metadata.get("merge_provenance"):
+                rows.append({"entity": str(node), "evidence": evidence, "conflicts": conflicts,
+                             "merge_provenance": metadata.get("merge_provenance"),
+                             "confidence": metadata.get("confidence"), "uncertain": metadata.get("uncertain"),
+                             "negated": metadata.get("negated")})
+    return {"plan": {"operation": "temporal_lineage", "intents": sorted(set(intents))},
+            "count": len(rows), "rows": rows[:200], "graph": {"nodes": [], "edges": [],
+            "total_nodes": graph.number_of_nodes(), "total_edges": graph.number_of_edges(), "truncated": True},
+            "snapshot": snapshot, "explanation_source": "local_recorded_metadata",
+            "explanation": ("No recorded temporal, lineage or explainability metadata matched the question."
+                            if not rows else f"Retrieved {len(rows)} recorded facts for {', '.join(sorted(set(intents)))}.")}
 
 
 def explain(result, complete):

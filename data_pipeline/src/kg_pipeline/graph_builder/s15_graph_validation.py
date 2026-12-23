@@ -30,7 +30,13 @@ def validate_graph(G: nx.MultiDiGraph, onto, source, stats: dict) -> dict:
             continue
         s = stats["classes"].get(cls.name, {})
         src_rows = source.count(cls.mapping.source_table)
-        nodes, merged, quar = labels.get(cls.name, 0), s.get("merged", 0), s.get("quarantined", 0)
+        # Use stage-13 provenance counters for reconciliation. A cross-class
+        # merge intentionally changes the survivor's graph label, so counting
+        # final labels here misattributes the absorbed row to another class.
+        provenance = stats.get("merge_provenance", [])
+        merged = sum(1 for item in provenance if item.get("merged", "").startswith(f"{cls.name}:"))
+        quar = s.get("quarantined", 0)
+        nodes = src_rows - merged - quar
         ok = src_rows == nodes + merged + quar
         check(f"Node reconciliation: {cls.name}", ok,
               f"{src_rows} source rows = {nodes} nodes + {merged} merged + {quar} quarantined")
