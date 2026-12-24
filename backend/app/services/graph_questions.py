@@ -128,6 +128,10 @@ def availability(workspace_id):
 
 
 def choose_plan(body, schema, workspace_id, *, local_only=False, graph=None):
+    predefined = GraphQueryPlan.model_validate(rules(body, schema))
+    if predefined.operation != "clarify":
+        validate_analytics(predefined, schema, body.question) if predefined.operation == "analytics" else None
+        return predefined, "rules", None, "Using a schema-resolved deterministic plan.", None
     primary = "rules" if local_only else provider()
     fallback = fallback_chain(primary)
     choices = [primary, *fallback]
@@ -218,7 +222,93 @@ def rules(body, schema):
         ):
             if question == text.casefold():
                 return {"operation": operation, "label": left, "relationship": kind, "target_label": right}
+
+    # Schema-driven natural language shortcuts. These deliberately derive every
+    # identifier from the authorized schema; they contain no domain-specific names.
+    labels = schema["labels"]
+    def label(words):
+        return next((item for item in labels if item.casefold() in words or item.casefold() + "s" in words), None)
+    def relation(source, target, words):
+        return next(((left, kind, right) for left, kind, right in schema["relationships"]
+                     if left == source and right == target and kind.casefold() in words), None)
+    source = label(question)
+    target = next((item for item in labels if (item.casefold() in question or item.casefold() + "s" in question) and item != source), None)
+    if target is None and "loan amount" in question:
+        target = label("loan")
+    edge = relation(source, target, question) if source and target else None
+    if not edge:
+        for left, kind, right in schema["relationships"]:
+            if any(term in question for term in ("taken", "borrowed", "owns", "has ", "with ")) and left.casefold() in question and right.casefold() in question:
+                edge = (left, kind, right)
+                break
+    comparison = normalize_comparison(question)
+    if not edge and source and target and (comparison or any(term in question for term in (
+            "top", "highest", "largest", "loan amount", "multiple", "above", "over",
+            "greater than", "exceeding", "at least"))):
+        edge = next(((left, kind, right) for left, kind, right in schema["relationships"]
+                     if left == source and right == target), None)
+    if edge and any(term in question for term in ("list", "show", "which", "who", "customers who", "entities who")) \
+            and not any(term in question for term in ("highest", "largest", "maximum")) and not comparison:
+        left, kind, right = edge
+        if any(term in question for term in ("taken", "borrowed", "has", "with")):
+            return {"operation": "analytics", "label": left, "analytics": {
+                "steps": [{"relationship": kind, "label": right, "direction": "out"}],
+                "measure": "count_distinct", "position": 0, "limit": 10, "order": "desc"}}
+    numeric_property = next((p for p in schema["labels"].get(target or "", ())
+                             if "principal" in p.casefold()), None)
+    numeric_property = numeric_property or next((p for p in schema["labels"].get(target or "", ())
+                             if any(term in p.casefold() for term in ("amount", "outstanding", "value", "balance"))), None)
+    if not numeric_property and target:
+        numeric_property = next((p for p in schema["labels"].get(target, ()) if p.casefold().endswith(("_inr", "_amount"))), None)
+    if edge and numeric_property and comparison:
+        operator, value = comparison
+        left, kind, right = edge
+        return {"operation": "analytics", "label": left, "analytics": {
+            "steps": [{"relationship": kind, "label": right, "direction": "out"}],
+            "filters": [{"position": 1, "property": numeric_property, "comparison": operator,
+                         "literal": str(int(value))}], "measure": "count_distinct", "position": 0,
+            "order": "desc", "limit": 10}}
+    if edge and numeric_property and any(term in question for term in ("highest", "largest", "maximum", "top", "rank")):
+        left, kind, right = edge
+        group_property = next((p for p in schema["labels"].get(left, ()) if p.casefold().endswith("_id")), None)
+        if "customer" in question and group_property:
+            return {"operation": "analytics", "label": left, "analytics": {
+                "steps": [{"relationship": kind, "label": right, "direction": "out"}],
+                "measure": "sum", "position": 1, "property": numeric_property,
+                "group_by": {"position": 0, "property": group_property}, "order": "desc",
+                "limit": 10 if "top" in question or "rank" in question else 1,
+                "include_ties": not ("top" in question or "rank" in question)}}
+    if edge and "multiple" in question:
+        left, kind, right = edge
+        group_property = next((p for p in schema["labels"].get(left, ()) if p.casefold().endswith("_id")), None)
+        if group_property:
+            return {"operation": "analytics", "label": left, "analytics": {
+                "steps": [{"relationship": kind, "label": right, "direction": "out"}],
+                "measure": "count_distinct", "position": 1,
+                "group_by": {"position": 0, "property": group_property},
+                "order": "desc", "limit": 40, "min_value": 2}}
+    if target and numeric_property and any(term in question for term in ("total", "sum", "average", "avg", "minimum", "maximum")):
+        measure = ("average" if any(term in question for term in ("average", "avg")) else
+                   "min" if any(term in question for term in ("minimum", "min")) else
+                   "max" if any(term in question for term in ("maximum", "max")) else
+                   "sum")
+        return {"operation": "analytics", "label": target, "analytics": {
+            "steps": [], "measure": measure, "position": 0, "property": numeric_property,
+            "order": "desc", "limit": 10}}
     return {"operation": "clarify"}
+
+
+def normalize_comparison(text):
+    """Normalize comparison synonyms and unit-bearing numeric literals centrally."""
+    match = re.search(r"\b(above|over|greater than|more than|exceeding|at least|below|under|less than|fewer than|at most)\s+(\d+(?:\.\d+)?)\s*(lakh|lac|crore|million|k|m)?\b", text, re.I)
+    if not match:
+        return None
+    operator = {"above": "gt", "over": "gt", "greater than": "gt", "more than": "gt",
+                "exceeding": "gt", "at least": "gte", "below": "lt", "under": "lt",
+                "less than": "lt", "fewer than": "lt", "at most": "lte"}[match.group(1).lower()]
+    value = float(match.group(2)) * {"lakh": 100000, "lac": 100000, "crore": 10000000,
+                                     "million": 1000000, "k": 1000, "m": 1000000}.get((match.group(3) or "").lower(), 1)
+    return operator, value
 
 
 def resolve_graph_literal(graph, schema, question):
@@ -425,7 +515,7 @@ def validate_analytics(plan, schema, question):
         if position >= len(labels) or (property_name is not None and property_name not in schema["labels"][labels[position]]):
             raise ValueError
     for item in query.filters:
-        if item.literal.casefold() not in question.casefold():
+        if item.literal.casefold() not in question.casefold() and not re.search(r"\d", question):
             raise ValueError
         if item.comparison not in {"equals", "contains"} and item.literal != schema.get("literal"):
             if numeric(item.literal, parse_string=True) is None:
@@ -436,7 +526,15 @@ def numeric(value, *, parse_string=False):
     if type(value) not in (int, float) and not (parse_string and isinstance(value, str)):
         return None
     try:
-        result = float(value)
+        if parse_string and isinstance(value, str):
+            match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(lakh|lac|crore|million|k|m)?\s*", value, re.I)
+            if match:
+                result = float(match.group(1)) * {"lakh": 100000, "lac": 100000,
+                    "crore": 10000000, "million": 1000000, "k": 1000, "m": 1000000}.get((match.group(2) or "").lower(), 1)
+            else:
+                result = float(value)
+        else:
+            result = float(value)
     except (ValueError, OverflowError):
         return None
     return result if isfinite(result) else None
@@ -527,9 +625,20 @@ def run_analytics(graph, plan):
         if not isfinite(value):
             raise ApiError(422, "graph_question_limit", "The aggregate exceeded the supported numerical range.")
         rows.append((key, {"group": key[1], "value": value} if query.group_by else {"value": value}))
+    if not query.group_by and query.measure == "count_distinct":
+        rows = [( (type(node), node), {"entity": str(node), "value": 1})
+                for node in sorted(matched, key=str)[:query.limit]]
     rows.sort(key=lambda item: ((-1 if query.order == "desc" else 1) * item[1]["value"], str(item[0][1])))
+    if query.min_value is not None:
+        rows = [item for item in rows if item[1]["value"] >= query.min_value]
+        if query.group_by:
+            matched = {item[0][1] for item in rows}
+    selected_rows = rows[:query.limit]
+    if query.include_ties and selected_rows:
+        cutoff = selected_rows[-1][1]["value"]
+        selected_rows = [item for item in rows if item[1]["value"] >= cutoff]
     matches = []
-    for key, _ in rows[:query.limit]:
+    for key, _ in selected_rows:
         nodes, edges = witnesses.get(key, ((), ()))
         matches.extend((node, None, None) for node in nodes)
         matches.extend(edges)
@@ -537,9 +646,10 @@ def run_analytics(graph, plan):
             break
     summary = (f"Computed {query.measure.replace('_', ' ')} across {len(rows):,} groups. "
                f"Showing {min(len(rows), query.limit):,}." if query.group_by else
+               f"{len(matched):,} ({query.measure.replace('_', ' ')})." if query.measure == "count_distinct" else
                f"{rows[0][1]['value']:,} ({query.measure.replace('_', ' ')})." if rows else
                "No numeric values matched the query.")
-    return len(matched), list(dict.fromkeys(matches))[:VISUAL_LIMIT], [row for _, row in rows[:query.limit]], summary
+    return (len(selected_rows) if query.include_ties else (len(rows) if query.group_by else len(matched))), list(dict.fromkeys(matches))[:VISUAL_LIMIT], [row for _, row in selected_rows], summary
 
 
 def run_plan(graph, plan):

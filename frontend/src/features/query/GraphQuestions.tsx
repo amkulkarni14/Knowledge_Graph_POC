@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Alert, Button, MenuItem, TextField } from "@mui/material";
+import { Alert, Button, TextField, Tabs, Tab } from "@mui/material";
 import { create } from "zustand";
-import { api, get, sessionPath } from "../../api/client";
+import { get, sessionPath } from "../../api/client";
 import { DataTable, Feedback } from "../../shared/ui/WorkspaceUi";
 import type { GraphSelection, Schema } from "../../types/common.types";
-import { Bars } from "./InsightsCharts";
 import { copilotApi } from "../../api/workflowApi";
+import { Bars } from "./InsightsCharts";
 
-type Answer = Schema<"GraphAnswer">;
 type Mode = NonNullable<Schema<"GraphQuestionRequest">["mode"]>;
 type Question = { question: string; previous_question?: string; mode?: Mode };
 const emptyHistory: Question[] = [];
@@ -35,16 +34,21 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
   recordedAsOf?: string;
 }) {
   const [question, setQuestion] = useState("");
-  const [mode, setMode] = useState<Mode>("auto");
   const [open, setOpen] = useState(false);
   const [conversationId, setConversationId] = useState("");
+  const [resultTab, setResultTab] = useState("table");
+  const answer: any = undefined;
+  const counts = new Map<string, number>();
   const copilot = useMutation({
     mutationFn: (value: string) => copilotApi.ask(id, { question: value, conversation_id: conversationId || undefined,
       ontology_id: selection.ontology_id, snapshot_id: selection.build_id, as_of: asOf || undefined, recorded_as_of: recordedAsOf || undefined }),
-    onSuccess: (result) => { if (typeof result.conversation_id === "string") setConversationId(result.conversation_id); },
+    onSuccess: (result, value) => {
+      if (typeof result.conversation_id === "string") setConversationId(result.conversation_id);
+      useQuestionHistory.getState().remember(scope, { question: value });
+      if (result.visualization) { showGraph(result.visualization as Schema<"GraphView">); setResultTab("graph"); }
+    },
   });
   const history = useQuestionHistory((state) => state.entries[scope] ?? emptyHistory);
-  const remember = useQuestionHistory((state) => state.remember);
   const suggestions = useQuery({
     queryKey: ["workspace", id, "graph-question-suggestions", scope],
     queryFn: ({ signal }) => get<string[]>(sessionPath(id, "/graphs/questions/suggestions"), selection, signal),
@@ -62,21 +66,6 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
     retry: false,
     staleTime: 15000,
   });
-  const request = useMutation({
-    mutationFn: async (body: Question) => {
-      const response = await api.post<{data: Answer}>(
-        sessionPath(id, "/graphs/questions"), { ...selection, ...body }, { timeout: 150000 },
-      );
-      return response.data.data;
-    },
-    onSuccess: (_result, body) => remember(scope, body),
-  });
-  const answer = request.data;
-  const counts = new Map<string, number>();
-  for (const node of answer?.graph.nodes ?? []) {
-    const label = String(node.properties.label ?? "Entity");
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
   return (
     <details className="panel mt-5" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer font-semibold">Ask Your Knowledge Graph</summary>
@@ -95,11 +84,22 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
             {copilot.data && (
               <div className="form-stack mt-4" aria-live="polite">
                 <p>{String(copilot.data.answer ?? "Insufficient verified evidence.")}</p>
+                <Tabs value={resultTab} onChange={(_, value) => setResultTab(value)} aria-label="Copilot results">
+                  <Tab value="graph" label="Graph View" /><Tab value="table" label="Table View" />
+                  <Tab value="evidence" label="Evidence" /><Tab value="trace" label="Execution Trace" />
+                </Tabs>
+                {resultTab === "graph" && <p className="muted">Verified supporting graph loaded in Explorer below.</p>}
+                {resultTab === "table" && <>
+                {Array.isArray(copilot.data.rows) && copilot.data.rows.length > 0 && <>
+                  <p className="muted">Showing {copilot.data.rows.length} of {String(copilot.data.total_count ?? copilot.data.rows.length)} matching results.</p>
+                  <DataTable rows={copilot.data.rows as any[]} />
+                </>}
                 {Array.isArray(copilot.data.claims) && <DataTable rows={copilot.data.claims as any[]} />}
-                {Array.isArray(copilot.data.evidence) && <details><summary>Evidence ({copilot.data.evidence.length})</summary><pre className="overflow-auto">{JSON.stringify(copilot.data.evidence, null, 2)}</pre></details>}
+                </>}
+                {resultTab === "evidence" && Array.isArray(copilot.data.evidence) && <pre className="overflow-auto">{JSON.stringify(copilot.data.evidence, null, 2)}</pre>}
                 {Array.isArray(copilot.data.lineage) && <details><summary>Lineage</summary><pre className="overflow-auto">{JSON.stringify(copilot.data.lineage, null, 2)}</pre></details>}
                 {Array.isArray(copilot.data.conflicts) && copilot.data.conflicts.length > 0 && <details><summary>Conflicts</summary><pre className="overflow-auto">{JSON.stringify(copilot.data.conflicts, null, 2)}</pre></details>}
-                {Array.isArray(copilot.data.trace) && <details><summary>Execution trace</summary><pre className="overflow-auto">{JSON.stringify(copilot.data.trace, null, 2)}</pre></details>}
+                {resultTab === "trace" && Array.isArray(copilot.data.trace) && <pre className="overflow-auto">{JSON.stringify(copilot.data.trace, null, 2)}</pre>}
                 {Array.isArray(copilot.data.limitations) && copilot.data.limitations.map((item: unknown) => <Alert severity="warning" key={String(item)}>{String(item)}</Alert>)}
                 {Array.isArray(copilot.data.follow_up_suggestions) && <div className="flex flex-wrap gap-2">{copilot.data.follow_up_suggestions.map((item: unknown) => <Button size="small" key={String(item)} onClick={() => setQuestion(String(item))}>{String(item)}</Button>)}</div>}
               </div>
@@ -113,38 +113,15 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
               {!availability.data.ready && availability.data.fallback && " A configured fallback is available."}
             </p>
           )}
-          <form className="form-stack" onSubmit={(event) => {
-            event.preventDefault();
-            if (question.trim() && !request.isPending) request.mutate({
-              question: question.trim(),
-              previous_question: history[0]?.question,
-              ...(availability.data?.provider === "enterprise_llm" ? { mode } : {}),
-            });
-          }}>
-            {availability.data?.provider === "enterprise_llm" && (
-              <TextField select size="small" label="Model mode" value={mode}
-                onChange={(event) => setMode(event.target.value as Mode)}>
-                <MenuItem value="auto">Auto</MenuItem>
-                <MenuItem value="standard">Standard</MenuItem>
-                <MenuItem value="reasoning">Advanced Reasoning</MenuItem>
-                {availability.data.local && <MenuItem value="local">Local Ollama</MenuItem>}
-              </TextField>
-            )}
-            <TextField label="Ask a business question" value={question}
-              onChange={(event) => setQuestion(event.target.value)} multiline minRows={2}
-              slotProps={{ htmlInput: { maxLength: 600 } }} />
-            <div><Button type="submit" variant="contained" disabled={!question.trim() || request.isPending}>Ask graph</Button></div>
-          </form>
-          {(answer?.followups ?? suggestions.data ?? []).length > 0 && (
+          {(suggestions.data ?? []).length > 0 && (
             <div className="flex flex-wrap gap-2" aria-label="Suggested questions">
-              {(answer?.followups ?? suggestions.data ?? []).map((item) => (
+              {(suggestions.data ?? []).map((item) => (
                 <Button key={item} size="small" onClick={() => setQuestion(item)}>{item}</Button>
               ))}
             </div>
           )}
-          <Feedback pending={request.isPending} error={request.error || suggestions.error} />
-          {request.isError && <p className="muted">Manual graph exploration remains available below.</p>}
-          {answer && (
+          <Feedback error={suggestions.error} />
+          {false && answer && (
             <div className="form-stack" aria-live="polite">
               <h2>Query insights</h2>
               <p className="muted">Answered by {answer.graphrag?.grounded
@@ -154,7 +131,7 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
               {answer.notice && <Alert severity="info">{answer.notice}</Alert>}
               {answer.plan.operation === "clarify" ? <Alert severity="info">{answer.explanation}</Alert> : <>
                 <p>{answer.explanation}</p>
-                {answer.insights?.length > 0 && <ul>{answer.insights.map((insight) => <li key={insight}>{insight}</li>)}</ul>}
+                {answer.insights?.length > 0 && <ul>{answer.insights.map((insight: string) => <li key={insight}>{insight}</li>)}</ul>}
                 <p className="muted">{answer.explanation_source === "ai_evidence_selection" ? "AI-selected verified facts" : "Calculated from graph results"}</p>
                 {answer.rows.length ? <>
                   {answer.graph.nodes.length > 0 && <Button size="small" onClick={() => showGraph(answer.graph)}>Show evidence in graph</Button>}
@@ -176,10 +153,9 @@ export default function GraphQuestions({ id, selection, scope, enabled, showGrap
           {history.length > 0 && <details>
             <summary>Question history</summary>
             <ul>{history.map((item) => <li key={item.question}>
-              <Button size="small" disabled={request.isPending} onClick={() => {
+              <Button size="small" disabled={copilot.isPending} onClick={() => {
                 setQuestion(item.question);
-                setMode(item.mode ?? "auto");
-                request.mutate(item);
+                copilot.mutate(item.question);
               }}>Rerun {item.question}</Button>
             </li>)}</ul>
           </details>}

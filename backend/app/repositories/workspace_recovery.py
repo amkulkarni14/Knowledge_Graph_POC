@@ -214,6 +214,23 @@ def restore(session, row):
     session.published_build = payload.get("published_build")
     session.recovered_snapshot = _snapshot(session, payload.get("snapshot"))
     session.saved_graph_report = payload.get("graph_report") if session.recovered_snapshot else None
+    # A verified snapshot is an authorized, immutable graph artifact. Restore it
+    # into the active pipeline context so graph endpoints and Copilot resolve the
+    # same graph after a backend restart. Do not infer a graph from staged rows or
+    # drafts; only the integrity-checked snapshot may satisfy graph prerequisites.
+    if session.recovered_snapshot:
+        try:
+            from backend.app.services import graphs
+            ctx.graph = graphs.load(session, session.recovered_snapshot["ontology_id"],
+                                   session.recovered_snapshot["build_id"])
+            ctx.snapshot = dict(session.recovered_snapshot)
+            if session.saved_graph_report is not None:
+                ctx.graph_report = session.saved_graph_report
+            ctx.completed.update({14, 15})
+        except (ApiError, KeyError, OSError, TypeError, ValueError):
+            session.recovery_issues.append("A saved snapshot was verified but could not be loaded.")
+            session.recovered_snapshot = None
+            session.saved_graph_report = None
     job = payload.get("job")
     if job and job["status"] in ACTIVE_JOBS:
         job = {**job, "status": "interrupted", "finished_at": utc_now(),

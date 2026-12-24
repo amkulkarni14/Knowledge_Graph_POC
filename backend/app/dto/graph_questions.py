@@ -38,6 +38,8 @@ class GraphAnalytics(StrictModel):
     group_by: QueryField | None = None
     order: Literal["asc", "desc"] = "desc"
     limit: int = Field(default=10, ge=1, le=40, strict=True)
+    min_value: float | None = Field(default=None, ge=0)
+    include_ties: bool = False
 
 
 class GraphQueryPlan(StrictModel):

@@ -30,7 +30,7 @@ class CopilotCache:
         self._values: dict[str, tuple[str, str, Any]] = {}
 
     def key(self, context: ToolContext, request: str) -> str:
-        payload = {"workspace": context.workspace_id, "user": context.user_id, "ontology": context.ontology_id,
+        payload = {"planner_version": "2026-12-23-nlq-3", "workspace": context.workspace_id, "user": context.user_id, "ontology": context.ontology_id,
                    "snapshot": context.snapshot_id, "as_of": context.as_of.isoformat() if context.as_of else None,
                    "recorded_as_of": context.recorded_as_of.isoformat() if context.recorded_as_of else None,
                    "request": " ".join(request.casefold().split())}

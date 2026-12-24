@@ -79,7 +79,9 @@ class IntentRouter:
             return "snapshot.compare", {}, None
         if "search" in lower or "find" in lower and "entity" in lower:
             return "entity.search", {}, None
-        if "relationship" in lower or "graph" in lower or "how many" in lower or "show" in lower:
+        if ("relationship" in lower or "graph" in lower or "how many" in lower or "show" in lower
+                or "list" in lower or "give me" in lower or "total" in lower or "highest" in lower
+                or "top " in lower or "multiple" in lower or "above" in lower or "over " in lower):
             return "graph.query", {}, None
         return None, None, "I could not identify a supported graph operation."
 

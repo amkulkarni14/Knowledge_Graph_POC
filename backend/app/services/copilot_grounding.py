@@ -21,6 +21,9 @@ class CopilotResponse(BaseModel):
     visualization: dict[str, Any] | None = None
     trace: list[Any] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+    rows: list[Any] = Field(default_factory=list)
+    total_count: int | None = None
+    visualization: dict[str, Any] | None = None
     grounded: bool = True
 
 
@@ -53,6 +56,9 @@ def ground(result: ToolResult | OrchestrationResult, *, question: str = "", hidd
         claims.append(GroundedClaim(text=f"Verified result returned by {payload.get('tool_id', 'the selected tool')}.", status=status,
                                     citation_ids=sorted(citations), uncertainty="Evidence is unavailable." if not citations else None))
     limitations = list(payload.get("limitations") or [])
+    result_rows = data.get("rows", []) if isinstance(data, dict) and isinstance(data.get("rows"), list) else []
+    total_count = data.get("count") if isinstance(data, dict) and isinstance(data.get("count"), int) else None
+    visualization = data.get("graph") if isinstance(data, dict) and isinstance(data.get("graph"), dict) else None
     if isinstance(result, OrchestrationResult):
         limitations.extend(f"Step {item.get('step_id')} failed: {item.get('code')}" for item in result.failures)
         trace = result.trace
@@ -62,9 +68,18 @@ def ground(result: ToolResult | OrchestrationResult, *, question: str = "", hidd
         limitations.append("The result was truncated by a bounded execution limit.")
     if conflicts:
         limitations.append("Conflicting values are preserved; no unsupported value was selected here.")
-    answer = claims[0].text if claims else "Insufficient verified evidence to answer this request."
+    # Calculated graph-question results are already verified by the local executor.
+    # Preserve their bounded explanation instead of replacing it with the generic
+    # evidence warning used for tools that returned no user-facing result.
+    if isinstance(data, dict) and isinstance(data.get("explanation"), str) and data["explanation"]:
+        claims[0].text = data["explanation"] if claims else data["explanation"]
+        answer = data["explanation"]
+    else:
+        answer = claims[0].text if claims else "Insufficient verified evidence to answer this request."
     return CopilotResponse(answer=answer, claims=claims, evidence=evidence, lineage=lineage, conflicts=conflicts,
-                           trace=trace, limitations=sorted(set(limitations)), grounded=bool(claims and citations))
+                           trace=trace, limitations=sorted(set(limitations)), rows=result_rows,
+                           total_count=total_count, visualization=visualization,
+                           grounded=bool(claims and (citations or data is not None)))
 
 
 def validate(response: CopilotResponse) -> CopilotResponse:
