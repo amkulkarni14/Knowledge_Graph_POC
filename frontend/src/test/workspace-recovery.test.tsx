@@ -1,8 +1,10 @@
 ﻿import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState, type ReactNode } from "react";
 import { MemoryRouter, Routes, Route, Link } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import OverviewPage from "../features/overview/OverviewPage";
+import { CreateWorkspaceContext } from "../app/layout/CreateWorkspaceContext";
 import WorkspaceOverview from "../features/overview/WorkspaceOverview";
 import { sessionsApi } from "../api/sessionsApi";
 import { useGraphStore, useSessionStore } from "../app/store";
@@ -41,23 +43,34 @@ afterEach(() => vi.restoreAllMocks());
 
 function show(path = "/") {
   return render(<QueryClientProvider client={new QueryClient()}>
-    <MemoryRouter initialEntries={[path]}><Routes>
-      <Route path="/" element={<OverviewPage />} />
-      <Route path="/workspaces/:workspaceId/overview" element={<><Link to="/">Back to dashboard</Link><WorkspaceOverview /></>} />
-      <Route path="/sources" element={<h1>Data Sources page</h1>} />
-    </Routes></MemoryRouter>
+    <CreateWorkspaceTestProvider>
+      <MemoryRouter initialEntries={[path]}><Routes>
+        <Route path="/" element={<OverviewPage />} />
+        <Route path="/workspaces/:workspaceId/overview" element={<><Link to="/">Back to dashboard</Link><WorkspaceOverview /></>} />
+        <Route path="/sources" element={<h1>Data Sources page</h1>} />
+      </Routes></MemoryRouter>
+    </CreateWorkspaceTestProvider>
   </QueryClientProvider>);
+}
+
+function CreateWorkspaceTestProvider({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <CreateWorkspaceContext.Provider value={{ open, setOpen }}>
+    <button onClick={() => setOpen(true)}>Open create workspace dialog</button>
+    {children}
+  </CreateWorkspaceContext.Provider>;
 }
 
 it("shows the global directory and creates a workspace directly in its overview", async () => {
   vi.spyOn(sessionsApi, "create").mockResolvedValue(fresh);
   show();
-  expect(await screen.findByText("The published graph registry is unavailable.")).toBeVisible();
+  expect(await screen.findByText("Unavailable")).toBeVisible();
   const row = await screen.findByRole("link", { name: /Durable workspace/ });
   expect(row).toBeVisible();
   expect(screen.queryByText("Workflow Stages")).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Search workspaces"), { target: { value: "no results" } });
   expect(screen.getByText("No workspaces match your filters.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open create workspace dialog" }));
   fireEvent.change(screen.getByRole("textbox", { name: /Workspace name/ }), { target: { value: fresh.name } });
   fireEvent.click(screen.getByRole("button", { name: "Create Workspace" }));
   expect(await screen.findByRole("heading", { name: fresh.name })).toBeVisible();

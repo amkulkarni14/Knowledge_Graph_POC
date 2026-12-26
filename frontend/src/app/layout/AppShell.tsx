@@ -1,6 +1,6 @@
 import { useWorkflowStages } from "../../shared/hooks/useWorkflowStages";
 import { appName } from "../../constants/branding";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useRef, useId, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Alert } from "@mui/material";
@@ -42,6 +42,7 @@ import { stageNavigation } from "../../constants/stageNavigation";
 import { StageContinuation } from "./StageContinuation";
 import { StageHelp } from "./StageHelp";
 import { StageStepper } from "./StageStepper";
+import { CreateWorkspaceContext } from "./CreateWorkspaceContext";
 import { publishedGraphViews } from "../../constants/publishedGraphViews";
 import { buildsApi } from "../../api/workflowApi";
 import type { BuildStep } from "../../types/common.types";
@@ -71,6 +72,70 @@ function documentationUrl() {
   } catch {
     return undefined;
   }
+}
+
+
+type GraphNode = { x: number; y: number; vx: number; vy: number; radius: number; color: string; label: string | null };
+
+function GraphBackground() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    let frame = 0;
+    let nodes: GraphNode[] = [];
+    const mouse: { x: number | null; y: number | null; radius: number } = { x: null, y: null, radius: 170 };
+    const labels = ['', '', '', '', '', '', '', '', '', '', '', '', '', '', ''];
+    const colors = ['#38BDF8', '#818CF8', '#2DD4BF', '#A78BFA'];
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const count = Math.min(55, Math.max(15, Math.floor(canvas.width * canvas.height / 22000)));
+      nodes = Array.from({ length: count }, (_, i) => ({
+        x: Math.random() * canvas.width, y: Math.random() * canvas.height,
+        vx: (Math.random() - 0.5) * 0.55, vy: (Math.random() - 0.5) * 0.55,
+        radius: i % 5 === 0 ? 5.5 : 3, color: colors[i % colors.length],
+        label: i % 4 === 0 ? labels[i % labels.length] : null,
+      }));
+    };
+    const move = (e: MouseEvent) => { mouse.x = e.clientX; mouse.y = e.clientY; };
+    const leave = () => { mouse.x = null; mouse.y = null; };
+    const draw = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      nodes.forEach((n, i) => {
+        n.x += n.vx; n.y += n.vy;
+        if (n.x < 0 || n.x > canvas.width) n.vx *= -1;
+        if (n.y < 0 || n.y > canvas.height) n.vy *= -1;
+        for (let j = i + 1; j < nodes.length; j++) {
+          const other = nodes[j];
+          const distance = Math.hypot(n.x - other.x, n.y - other.y);
+          if (distance < 155) {
+            ctx.beginPath(); ctx.strokeStyle = `rgba(99,179,237,${(1 - distance / 155) * 0.28})`;
+            ctx.lineWidth = 1; ctx.moveTo(n.x, n.y); ctx.lineTo(other.x, other.y); ctx.stroke();
+          }
+        }
+        if (mouse.x !== null && mouse.y !== null) {
+          const distance = Math.hypot(n.x - mouse.x, n.y - mouse.y);
+          if (distance < mouse.radius) {
+            ctx.beginPath(); ctx.strokeStyle = `rgba(45,212,191,${(1 - distance / mouse.radius) * 0.65})`;
+            ctx.lineWidth = 1.3; ctx.moveTo(n.x, n.y); ctx.lineTo(mouse.x, mouse.y); ctx.stroke();
+          }
+        }
+        ctx.beginPath(); ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+        ctx.fillStyle = n.color; ctx.shadowBlur = 12; ctx.shadowColor = n.color; ctx.fill(); ctx.shadowBlur = 0;
+        if (n.label) { ctx.font = '500 11px Inter,system-ui,sans-serif'; ctx.fillStyle = 'rgba(203,213,225,.55)'; ctx.fillText(n.label, n.x + 9, n.y + 4); }
+      });
+      frame = requestAnimationFrame(draw);
+    };
+    resize(); draw();
+    window.addEventListener('resize', resize);
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseleave', leave);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', resize); window.removeEventListener('mousemove', move); window.removeEventListener('mouseleave', leave); };
+  }, []);
+  return <canvas ref={canvasRef} className="kg-canvas" aria-hidden="true" />;
 }
 
 const shellParticles = Array.from({ length: 18 }, (_, index) => ({
@@ -151,6 +216,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const adviceStage = (currentStage && workflow.enabled(currentStage) ? currentStage : undefined) ??
     (location.pathname === "/explorer" ? graphView === "path" ? 18 : graphView === "metrics" ? 19 : 17 : undefined);
   const [reset, setReset] = useState(false);
+  const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
   const authUser = useAuthStore((s) => s.user?.username);
   async function signOut() {
     try {
@@ -213,11 +279,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <div className="shell-particles" aria-hidden="true">
+      <GraphBackground />
+      {/* <div className="shell-particles" aria-hidden="true">
         {shellParticles.map((particle, index) => (
           <span key={index} style={particle} />
         ))}
-      </div>
+      </div> */}
       <aside
         className={`sidebar ${collapsed ? "collapsed" : ""}`}
         aria-label="Main navigation"
@@ -355,11 +422,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
       <div className={`shell-main ${collapsed ? "wide" : ""}`}>
         <header className="topbar">
-          <div className="shell-particles" aria-hidden="true">
+          {/* <div className="shell-particles" aria-hidden="true">
             {shellParticles.map((particle, index) => (
               <span key={index} style={particle} />
             ))}
-          </div>
+          </div> */}
           <div className="topbar-left">
             <div className="topbar-context" aria-label="Breadcrumb">
               {overview ? <>
@@ -379,6 +446,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="topbar-right">
             {id && adviceStage && <StageHelp key={`${id}/${adviceStage}`} id={id} stage={adviceStage} />}
+            {location.pathname === "/" && <Button className="create-workspace-button" size="small" variant="contained" onClick={() => setCreateWorkspaceOpen(true)}>
+              Create Workspace
+            </Button>}
             {docs && <a className="icon-button" href={docs} target="_blank" rel="noreferrer" aria-label="API documentation" title="API documentation"><BookOpen size={16} /></a>}
             {workspacePage && <button
               className="icon-button"
@@ -417,6 +487,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
         )}
         <main id="main" className="main-content">
+          <CreateWorkspaceContext.Provider value={{ open: createWorkspaceOpen, setOpen: setCreateWorkspaceOpen }}>
           {workspacePage && session.error && (
             <Alert
               severity="error"
@@ -436,6 +507,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
           {children}
           {id && session.data && <StageContinuation workspace={session.data} />}
+          </CreateWorkspaceContext.Provider>
         </main>
         {activity && workspacePage && (
           <section className="activity-panel" aria-label="Activity log">

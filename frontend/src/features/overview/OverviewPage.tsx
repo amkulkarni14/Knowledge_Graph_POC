@@ -1,13 +1,14 @@
-﻿import { useState, type FormEvent } from "react";
+﻿import { useContext, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert, Button, ButtonBase, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
-  IconButton, LinearProgress, Menu, MenuItem, TextField
+  IconButton, LinearProgress, Menu, MenuItem, TextField, Tooltip
 } from "@mui/material";
 import { ArrowRight, Boxes, Database, Folder, MoreVertical, Network } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { sessionsApi, type WorkspaceDirectoryItem } from "../../api/sessionsApi";
 import { useGraphStore, useSessionStore } from "../../app/store";
+import { CreateWorkspaceContext } from "../../app/layout/CreateWorkspaceContext";
 import { useWorkflowStages } from "../../shared/hooks/useWorkflowStages";
 import { Feedback, PageHeader, Panel } from "../../shared/ui/WorkspaceUi";
 import { activateWorkspace, lastStage, progress, RecentActivity, workspaceDate, workspacePath, workspaceStatus } from "./workspacePresentation";
@@ -17,6 +18,13 @@ export default function OverviewPage() {
   const navigate = useNavigate();
   const workflow = useWorkflowStages();
   const notice = useSessionStore((state) => state.notice);
+  const createWorkspaceDialog = useContext(CreateWorkspaceContext);
+  const [localCreateOpen, setLocalCreateOpen] = useState(false);
+  const isCreateOpen = createWorkspaceDialog?.open ?? localCreateOpen;
+  const setCreateOpen = (open: boolean) => {
+    if (createWorkspaceDialog) createWorkspaceDialog.setOpen(open);
+    else setLocalCreateOpen(open);
+  };
   const [name, setName] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -32,6 +40,7 @@ export default function OverviewPage() {
       activateWorkspace(client, workspace);
       void client.invalidateQueries({ queryKey: ["workspace-dashboard"] });
       void client.invalidateQueries({ queryKey: ["audit", "recent"] });
+      setCreateOpen(false);
       navigate(workspacePath(workspace.id));
     },
   });
@@ -74,33 +83,26 @@ export default function OverviewPage() {
     <PageHeader title="Home" description="Create, manage and explore your knowledge graph workspaces." />
     {notice && <Alert severity="info" className="mb-4">{notice}</Alert>}
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-5 dashboard-metrics">
-      {metrics.map(([Icon, title, value, hint]) => <Panel key={title} title={title} action={<Icon size={16} aria-hidden />}>
-        <strong className="text-xl" title={value == null ? hint : undefined}>
-          {value ?? (dashboard.isLoading ? "—" : "Unavailable")}
-        </strong>
-        <p className="muted">{hint}</p>
-      </Panel>)}
+      {metrics.map(([Icon, title, value, hint]) => <Tooltip key={title} title={hint} describeChild>
+        <div>
+          <Panel title={title} action={<Icon size={16} aria-hidden />}>
+            <strong className="text-xl">{value ?? (dashboard.isLoading ? "—" : "Unavailable")}</strong>
+          </Panel>
+        </div>
+      </Tooltip>)}
     </div>
-    <div className="flex flex-col gap-5">
-      <Panel title="Create Workspace">
-        <form onSubmit={submit} className="flex flex-wrap items-start gap-3">
-          <TextField size="small" label="Workspace name" required value={name}
-            className="flex-1 min-w-48" disabled={create.isPending}
-            slotProps={{ htmlInput: { maxLength: 200 } }} onChange={(event) => setName(event.target.value)} />
-          <Button type="submit" variant="contained" disabled={create.isPending || !name.trim()}>Create Workspace</Button>
-        </form>
-        <Feedback pending={create.isPending} error={create.error} />
-      </Panel>
+    <div className="flex flex-col gap-5 workspace-overview">
       <Panel title="Your Workspaces">
-        <div className="flex flex-wrap items-center gap-3 mb-3">
-          <TextField size="small" label="Search workspaces" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <TextField size="small" select label="Workspace status" sx={{ minWidth: 170 }}
+        <div className="flex flex-wrap items-center gap-4 mb-4">
+          <TextField size="small" label="Search workspaces" value={search}
+            sx={{ width: { xs: "100%", sm: "30%" }, minWidth: 180 }} onChange={(e) => setSearch(e.target.value)} />
+          <TextField size="small" select label="Workspace status" sx={{ width: { xs: "100%", sm: "30%" }, minWidth: 180 }}
             value={status} onChange={(e) => setStatus(e.target.value)}>
             <MenuItem value="">All statuses</MenuItem>
             {["Not Started", "In Progress", "Build Completed", "Graph Available", "Source Reconnection Required", "Interrupted", "Failed"]
               .map((label) => <MenuItem key={label} value={label}>{label}</MenuItem>)}
           </TextField>
-          <TextField size="small" select label="Sort workspaces" value={sort} sx={{ minWidth: 140 }}
+          <TextField size="small" select label="Sort workspaces" sx={{ width: { xs: "100%", sm: "30%" }, minWidth: 180 }} value={sort}
             onChange={(e) => setSort(e.target.value)}>
             <MenuItem value="updated">Last Updated</MenuItem><MenuItem value="name">Name</MenuItem>
           </TextField>
@@ -143,6 +145,24 @@ export default function OverviewPage() {
       </Panel>
       <RecentActivity />
     </div>
+    <Dialog open={isCreateOpen} onClose={() => { if (!create.isPending) setCreateOpen(false); }} fullWidth maxWidth="sm">
+      <DialogTitle>Create Workspace</DialogTitle>
+      <DialogContent>
+        <form id="create-workspace-form" onSubmit={submit} className="flex flex-wrap items-start gap-3 pt-2">
+          <TextField size="small" label="Workspace name" required value={name} fullWidth
+            disabled={create.isPending} slotProps={{ htmlInput: { maxLength: 200 } }}
+            onChange={(event) => setName(event.target.value)} />
+        </form>
+        <Feedback pending={create.isPending} error={create.error} />
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={create.isPending} onClick={() => setCreateOpen(false)}>Cancel</Button>
+        <Button type="submit" form="create-workspace-form" variant="contained"
+          disabled={create.isPending || !name.trim() || name.trim().length > 200}>
+          Create Workspace
+        </Button>
+      </DialogActions>
+    </Dialog>
     <Menu anchorEl={menu?.anchor} open={!!menu} onClose={() => setMenu(undefined)}>
       <MenuItem component={Link} to={`/audit-log?workspace_id=${encodeURIComponent(menu?.workspace.id ?? "")}`} onClick={() => setMenu(undefined)}>View Audit Logs</MenuItem>
       <MenuItem onClick={() => {
