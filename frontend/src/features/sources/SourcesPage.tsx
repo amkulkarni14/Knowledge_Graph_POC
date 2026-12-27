@@ -2,6 +2,9 @@ import { useState } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Autocomplete,
   Button,
   Box,
@@ -11,6 +14,7 @@ import {
   Typography,
 } from "@mui/material";
 import { Cloud, Database, Files, FlaskConical, Upload } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { sourcesApi } from "../../api/workflowApi";
 import { useSessionStore } from "../../app/store";
 import {
@@ -172,6 +176,7 @@ function SourceConnectionPage() {
   const [progress, setProgress] = useState(0);
   const [tested, setTested] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [connectionDetailsOpen, setConnectionDetailsOpen] = useState(false);
   const restored = savedSelection(active.data?.mode)
     ?? savedSelection(session.data?.summary?.source_type);
   const pendingSelection = savedSelection(candidate?.source);
@@ -271,22 +276,6 @@ function SourceConnectionPage() {
         title="Data Sources"
         description="Connect, discover and prepare your data for knowledge graph construction."
       />
-      <Panel title="Workspace Sources">
-        <Feedback pending={sourceManifest.isLoading} error={sourceManifest.error} />
-        {sourceManifest.data?.length ? <div className="source-manifest-list">
-          {sourceManifest.data.map((item) => <div className="source-manifest-item" key={`${item.namespace}:${item.source_id}`}>
-            <strong>{String(item.name || item.source_id)}</strong><span>{String(item.namespace)}</span><span>{String(item.mode)}</span>
-            <span>{Array.isArray(item.assets) ? `${item.assets.length} assets` : "Assets unavailable"}</span>
-            <span className={item.ready ? "status-pill success" : "status-pill blocked"}>{item.ready ? "Ready" : "Not ready"}</span>
-            <Button size="small" onClick={() => removeManifest.mutate(String(item.namespace), { onSuccess: () => client.invalidateQueries({ queryKey: ["workspace", id, "source-manifest"] }) })}>Remove</Button>
-          </div>)}
-        </div> : <p className="muted">No composite source manifest has been configured.</p>}
-        {!!sourceManifest.data?.length && <Button variant="contained" disabled={activateManifest.isPending || sourceManifest.data.some((item) => !item.ready)}
-          onClick={() => activateManifest.mutate(undefined, { onSuccess: () => client.invalidateQueries({ queryKey: ["workspace", id] }) })}>
-          Confirm &amp; Continue with selected sources
-        </Button>}
-        <Feedback pending={activateManifest.isPending} error={activateManifest.error ?? removeManifest.error} />
-      </Panel>
       <Panel title="Select Data Source Type">
         <Box role="radiogroup" aria-label="Select Data Source Type"
           sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 2 }}>
@@ -508,7 +497,12 @@ function SourceConnectionPage() {
             />
           </form>
         </Panel>
-        <Panel title="Connection Details">
+        <Accordion expanded={connectionDetailsOpen} onChange={(_, value) => setConnectionDetailsOpen(value)} disableGutters>
+          <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+            <strong>Connection Details</strong>
+            <span className="muted ml-2">{configured ? "Connected" : candidate ? "Awaiting asset selection" : "Not connected"}</span>
+          </AccordionSummary>
+          <AccordionDetails>
           <Feedback
             pending={active.isFetching}
             error={active.error ?? disconnect.error}
@@ -531,7 +525,8 @@ function SourceConnectionPage() {
               Disconnect
             </Button>
           )}
-        </Panel>
+          </AccordionDetails>
+        </Accordion>
       </div>
       {candidate && (
         <div className="section-gap">
@@ -544,6 +539,22 @@ function SourceConnectionPage() {
           />
         </div>
       )}
+      <Panel title="Workspace Sources">
+        <Feedback pending={sourceManifest.isLoading} error={sourceManifest.error} />
+        {sourceManifest.data?.length ? <div className="source-manifest-list">
+          {sourceManifest.data.map((item) => <div className="source-manifest-item" key={`${item.namespace}:${item.source_id}`}>
+            <strong>{String(item.name || item.source_id)}</strong><span>{String(item.namespace)}</span><span>{String(item.mode)}</span>
+            <span>{Array.isArray(item.assets) ? `${item.assets.length} assets` : "Assets unavailable"}</span>
+            <span className={item.ready ? "status-pill success" : "status-pill blocked"}>{item.ready ? "Ready" : "Not ready"}</span>
+            <Button size="small" onClick={() => removeManifest.mutate(String(item.namespace), { onSuccess: () => client.invalidateQueries({ queryKey: ["workspace", id, "source-manifest"] }) })}>Remove</Button>
+          </div>)}
+        </div> : <p className="muted">No composite source manifest has been configured.</p>}
+        {!!sourceManifest.data?.length && <Button variant="contained" disabled={activateManifest.isPending || sourceManifest.data.some((item) => !item.ready)}
+          onClick={() => activateManifest.mutate(undefined, { onSuccess: () => client.invalidateQueries({ queryKey: ["workspace", id] }) })}>
+          Confirm &amp; Continue with selected sources
+        </Button>}
+        <Feedback pending={activateManifest.isPending} error={activateManifest.error ?? removeManifest.error} />
+      </Panel>
       </>}
       </div>
       <Confirm

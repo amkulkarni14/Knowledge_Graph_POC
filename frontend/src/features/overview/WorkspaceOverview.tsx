@@ -13,7 +13,7 @@ import { stageRoutes } from "../../constants/stages.constants";
 import { useData, useWorkspace } from "../../shared/hooks/useWorkspace";
 import { Feedback, PageHeader, Panel } from "../../shared/ui/WorkspaceUi";
 import { labels, type ConnectorId } from "../sources/guidedSources";
-import { activeJobs, activateWorkspace, lastStage, progress, RecentActivity, workspaceDate, workspaceStatus } from "./workspacePresentation";
+import { activeJobs, activateWorkspace, lastStage, progress, workspaceDate, workspaceStatus } from "./workspacePresentation";
 
 const descriptions: Record<number, string> = {
   1: "Define the business questions and data in scope.",
@@ -147,7 +147,6 @@ function WorkspaceOverview() {
             </AccordionDetails>
           </Accordion>)}
         </Panel>
-        <RecentActivity id={id} />
       </div>
       <div className="flex flex-col gap-5">
         <Panel title="Connections" action={<Button component={Link} to="/sources">Manage Source</Button>}>
@@ -189,16 +188,6 @@ function WorkspaceOverview() {
             <p className="muted">Version {liveOntology.version} · {liveOntology.status} · {liveOntology.classes} classes · {liveOntology.relationships} relationships</p>
           </div>}
           {!saved.length && !liveOntology && !ontologies.isLoading && <p className="muted">No ontology models in this workspace.</p>}
-        </Panel>
-        <Panel title="Quick Actions">
-          <div className="toolbar">
-            {graph && <Button component={Link} to={explorePath + (graph === "snapshot" ? "&view=path" : "?view=path")}>Path Analysis</Button>}
-            {graph && <Button component={Link} to={explorePath + (graph === "snapshot" ? "&view=metrics" : "?view=metrics")}>Graph Metrics</Button>}
-            {done.includes(14) && !busy && <Button component={Link} to="/business-insights">View Business Insights</Button>}
-            {(done.includes(15) || graph === "snapshot") && !busy && <Button component={Link} to="/storage">Storage &amp; Snapshots</Button>}
-            {done.includes(12) && !busy && <Button component={Link} to="/build/12">View Quality Report</Button>}
-            <Button component={Link} to={`/audit-log?workspace_id=${encodeURIComponent(id)}`}>View Audit Logs</Button>
-          </div>
         </Panel>
       </div>
     </div>

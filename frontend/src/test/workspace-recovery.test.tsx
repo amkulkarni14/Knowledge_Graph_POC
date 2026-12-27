@@ -52,12 +52,15 @@ function show(path = "/") {
 it("shows the global directory and creates a workspace directly in its overview", async () => {
   vi.spyOn(sessionsApi, "create").mockResolvedValue(fresh);
   show();
-  expect(await screen.findByText("The published graph registry is unavailable.")).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: /Your Workspaces/ }));
+  expect(await screen.findByText("Published Graphs")).toBeVisible();
+  expect(screen.queryByText("The published graph registry is unavailable.")).not.toBeInTheDocument();
   const row = await screen.findByRole("link", { name: /Durable workspace/ });
   expect(row).toBeVisible();
   expect(screen.queryByText("Workflow Stages")).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Search workspaces"), { target: { value: "no results" } });
   expect(screen.getByText("No workspaces match your filters.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "+ Create Workspace" }));
   fireEvent.change(screen.getByRole("textbox", { name: /Workspace name/ }), { target: { value: fresh.name } });
   fireEvent.click(screen.getByRole("button", { name: "Create Workspace" }));
   expect(await screen.findByRole("heading", { name: fresh.name })).toBeVisible();
@@ -70,6 +73,7 @@ it("switches to the selected workspace with scoped data and verified snapshot ac
   useSessionStore.getState().setSession(fresh.id);
   useGraphStore.getState().select("other-node");
   show();
+  fireEvent.click(await screen.findByRole("button", { name: /Your Workspaces/ }));
   fireEvent.click(await screen.findByRole("link", { name: /Durable workspace/ }));
   expect(await screen.findByRole("heading", { name: restored.name })).toBeVisible();
   const explore = await screen.findByRole("link", { name: "Explore Knowledge Graph" });

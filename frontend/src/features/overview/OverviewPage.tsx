@@ -1,16 +1,18 @@
 ﻿import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, ButtonBase, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
-  IconButton, LinearProgress, Menu, MenuItem, TextField
+  Accordion, AccordionDetails, AccordionSummary, Alert, Button, ButtonBase, Chip, Dialog,
+  DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, Menu, MenuItem,
+  TextField
 } from "@mui/material";
-import { ArrowRight, Boxes, Database, Folder, MoreVertical, Network } from "lucide-react";
+import { ArrowRight, Boxes, Database, Folder, MoreVertical, Network, X, ChevronDown } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { sessionsApi, type WorkspaceDirectoryItem } from "../../api/sessionsApi";
 import { useGraphStore, useSessionStore } from "../../app/store";
 import { useWorkflowStages } from "../../shared/hooks/useWorkflowStages";
-import { Feedback, PageHeader, Panel } from "../../shared/ui/WorkspaceUi";
-import { activateWorkspace, lastStage, progress, RecentActivity, workspaceDate, workspacePath, workspaceStatus } from "./workspacePresentation";
+import { Feedback, Panel } from "../../shared/ui/WorkspaceUi";
+import { activateWorkspace, lastStage, progress, workspaceDate, workspacePath, workspaceStatus } from "./workspacePresentation";
+import "./OverviewPage.css";
 
 export default function OverviewPage() {
   const client = useQueryClient();
@@ -18,6 +20,8 @@ export default function OverviewPage() {
   const workflow = useWorkflowStages();
   const notice = useSessionStore((state) => state.notice);
   const [name, setName] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [workspacesExpanded, setWorkspacesExpanded] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState("updated");
@@ -32,6 +36,8 @@ export default function OverviewPage() {
       activateWorkspace(client, workspace);
       void client.invalidateQueries({ queryKey: ["workspace-dashboard"] });
       void client.invalidateQueries({ queryKey: ["audit", "recent"] });
+      setCreateOpen(false);
+      setName("");
       navigate(workspacePath(workspace.id));
     },
   });
@@ -70,37 +76,34 @@ export default function OverviewPage() {
     [Database, "Published Graphs", dashboard.data?.published_graphs,
       dashboard.data?.published_graphs === null ? "The published graph registry is unavailable." : "Accessible projects with a published graph."],
   ] as const;
-  return <>
-    <PageHeader title="Home" description="Create, manage and explore your knowledge graph workspaces." />
+  return <div className="home-dashboard">
+    <header className="home-dashboard-header">
+      <h1>Home</h1>
+      <Button variant="contained" onClick={() => { create.reset(); setName(""); setCreateOpen(true); }}>+ Create Workspace</Button>
+    </header>
     {notice && <Alert severity="info" className="mb-4">{notice}</Alert>}
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-5 dashboard-metrics">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 dashboard-metrics">
       {metrics.map(([Icon, title, value, hint]) => <Panel key={title} title={title} action={<Icon size={16} aria-hidden />}>
         <strong className="text-xl" title={value == null ? hint : undefined}>
           {value ?? (dashboard.isLoading ? "—" : "Unavailable")}
         </strong>
-        <p className="muted">{hint}</p>
       </Panel>)}
     </div>
     <div className="flex flex-col gap-5">
-      <Panel title="Create Workspace">
-        <form onSubmit={submit} className="flex flex-wrap items-start gap-3">
-          <TextField size="small" label="Workspace name" required value={name}
-            className="flex-1 min-w-48" disabled={create.isPending}
-            slotProps={{ htmlInput: { maxLength: 200 } }} onChange={(event) => setName(event.target.value)} />
-          <Button type="submit" variant="contained" disabled={create.isPending || !name.trim()}>Create Workspace</Button>
-        </form>
-        <Feedback pending={create.isPending} error={create.error} />
-      </Panel>
-      <Panel title="Your Workspaces">
-        <div className="flex flex-wrap items-center gap-3 mb-3">
+      <Accordion className="home-workspaces" expanded={workspacesExpanded} onChange={(_, expanded) => setWorkspacesExpanded(expanded)} disableGutters>
+        <AccordionSummary expandIcon={<ChevronDown size={20} />} aria-controls="workspace-list-content" id="workspace-list-header">
+          <h2>Your Workspaces <span className="home-workspace-count">({directory.length})</span></h2>
+        </AccordionSummary>
+        <AccordionDetails id="workspace-list-content">
+        <div className="home-workspace-filters">
           <TextField size="small" label="Search workspaces" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <TextField size="small" select label="Workspace status" sx={{ minWidth: 170 }}
+          <TextField size="small" select label="Workspace status"
             value={status} onChange={(e) => setStatus(e.target.value)}>
             <MenuItem value="">All statuses</MenuItem>
             {["Not Started", "In Progress", "Build Completed", "Graph Available", "Source Reconnection Required", "Interrupted", "Failed"]
               .map((label) => <MenuItem key={label} value={label}>{label}</MenuItem>)}
           </TextField>
-          <TextField size="small" select label="Sort workspaces" value={sort} sx={{ minWidth: 140 }}
+          <TextField size="small" select label="Sort workspaces" value={sort}
             onChange={(e) => setSort(e.target.value)}>
             <MenuItem value="updated">Last Updated</MenuItem><MenuItem value="name">Name</MenuItem>
           </TextField>
@@ -140,8 +143,8 @@ export default function OverviewPage() {
             </li>;
           })}
         </ul>
-      </Panel>
-      <RecentActivity />
+        </AccordionDetails>
+      </Accordion>
     </div>
     <Menu anchorEl={menu?.anchor} open={!!menu} onClose={() => setMenu(undefined)}>
       <MenuItem component={Link} to={`/audit-log?workspace_id=${encodeURIComponent(menu?.workspace.id ?? "")}`} onClick={() => setMenu(undefined)}>View Audit Logs</MenuItem>
@@ -150,6 +153,25 @@ export default function OverviewPage() {
         deletion.reset(); setTarget(menu.workspace); setConfirmation(""); setMenu(undefined);
       }} sx={{ color: "error.main" }}>Delete Workspace</MenuItem>
     </Menu>
+    <Dialog open={createOpen} onClose={() => { if (!create.isPending) setCreateOpen(false); }} fullWidth maxWidth="sm" aria-labelledby="create-workspace-title">
+      <DialogTitle id="create-workspace-title" sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        Create Workspace
+        <IconButton aria-label="Close" onClick={() => setCreateOpen(false)} disabled={create.isPending} edge="end"><X size={20} /></IconButton>
+      </DialogTitle>
+      <form onSubmit={submit}>
+        <DialogContent>
+          <TextField label="Workspace name" required value={name} autoFocus fullWidth margin="normal"
+            disabled={create.isPending} error={name.length > 200 || (!!name && !name.trim())}
+            helperText={name.length > 200 ? "Workspace name must be 200 characters or fewer." : undefined}
+            slotProps={{ htmlInput: { maxLength: 200 } }} onChange={(event) => setName(event.target.value)} />
+          <Feedback pending={create.isPending} error={create.error} />
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={create.isPending} onClick={() => setCreateOpen(false)}>Cancel</Button>
+          <Button type="submit" variant="contained" disabled={create.isPending || !name.trim() || name.trim().length > 200}>Create Workspace</Button>
+        </DialogActions>
+      </form>
+    </Dialog>
     <Dialog open={!!target} aria-labelledby="delete-workspace-title" onClose={() => { if (!deletion.isPending) setTarget(undefined); }}>
       <DialogTitle id="delete-workspace-title">Delete Workspace</DialogTitle>
       <DialogContent>
@@ -165,5 +187,5 @@ export default function OverviewPage() {
           onClick={() => { if (target) deletion.mutate(target.id); }}>Delete Workspace</Button>
       </DialogActions>
     </Dialog>
-  </>;
+  </div>;
 }

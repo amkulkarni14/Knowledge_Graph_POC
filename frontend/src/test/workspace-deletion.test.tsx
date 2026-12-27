@@ -36,6 +36,8 @@ it("requires the exact name, supports cancel, and refreshes Home after deletion"
   </QueryClientProvider>);
 
   async function openDelete() {
+    const section = await screen.findByRole("button", { name: /Your Workspaces/ });
+    if (section.getAttribute("aria-expanded") !== "true") await user.click(section);
     await user.click(await screen.findByRole("button", { name: "Actions for Sales Workspace" }));
     await user.click(await screen.findByRole("menuitem", { name: "Delete Workspace" }));
   }

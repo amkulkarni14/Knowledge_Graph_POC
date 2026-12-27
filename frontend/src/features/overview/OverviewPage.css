@@ -1,0 +1,93 @@
+.home-dashboard .home-dashboard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.home-dashboard .home-dashboard-header h1 {
+  margin: 0;
+  color: #fff;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.home-dashboard .home-dashboard-header .MuiButton-contained {
+  background: #00bfae;
+  color: #062b35;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.home-dashboard .home-dashboard-header .MuiButton-contained:hover {
+  background: #19d0bf;
+  box-shadow: none;
+}
+
+.home-dashboard .dashboard-metrics {
+  gap: 12px;
+}
+
+.home-dashboard .dashboard-metrics .panel {
+  height: 124px;
+  padding: 16px 18px;
+  border: 1px solid #263b58;
+  border-radius: 12px;
+  background: #13243d;
+  box-shadow: none;
+}
+
+.home-dashboard .dashboard-metrics .panel-heading {
+  margin-bottom: 8px;
+}
+
+.home-dashboard .dashboard-metrics .panel-heading h2 {
+  color: #b7c7dc;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.home-dashboard .dashboard-metrics .text-xl {
+  color: #00d4c0;
+  font-size: 28px;
+  line-height: 1;
+}
+
+.home-dashboard .dashboard-metrics svg {
+  width: 24px;
+  height: 24px;
+  top: 16px;
+  right: 18px;
+  color: #00cdbb;
+}
+
+.home-dashboard > .flex {
+  gap: 16px;
+}
+
+.home-dashboard .home-workspaces {
+  border: 1px solid #dce5ef;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.home-dashboard .home-workspaces::before { display: none; }
+.home-dashboard .home-workspaces .MuiAccordionSummary-root { min-height: 56px; padding: 0 18px; }
+.home-dashboard .home-workspaces .MuiAccordionSummary-content { margin: 0; }
+.home-dashboard .home-workspaces h2 { margin: 0; color: #172642; font-size: 17px; font-weight: 700; }
+.home-dashboard .home-workspace-count { color: #64748b; font-size: 14px; font-weight: 500; }
+.home-dashboard .home-workspaces .MuiAccordionDetails-root { padding: 0 18px 14px; }
+.home-dashboard .home-workspace-filters { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.home-dashboard .home-workspace-filters .MuiFormControl-root { min-width: 0; }
+.home-dashboard .home-workspace-filters .MuiInputBase-root { height: 40px; }
+.home-dashboard .home-workspaces .divide-y > li { min-height: 70px; }
+
+@media (max-width: 700px) {
+  .home-dashboard .home-dashboard-header h1 { font-size: 24px; }
+  .home-dashboard .dashboard-metrics .panel { height: 116px; }
+  .home-dashboard .home-workspace-filters { grid-template-columns: 1fr; }
+}

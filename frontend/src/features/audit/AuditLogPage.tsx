@@ -6,7 +6,7 @@ import {
 import { ChevronDown, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { activateWorkspace, workspacePath } from "../overview/workspacePresentation";
+import { activateWorkspace, RecentActivity, workspacePath } from "../overview/workspacePresentation";
 import { sessionsApi } from "../../api/sessionsApi";
 import { stageRoutes } from "../../constants/stages.constants";
 import { stageNavigation } from "../../constants/stageNavigation";
@@ -193,6 +193,9 @@ export default function AuditLogPage() {
     </div>
     <p className="muted mb-4">Totals reflect authorized events matching the current filters. Active executions count matching runs without a recorded outcome.</p>
     <Feedback error={totals.error ?? options.error} />
+    <div className="section-gap">
+      <RecentActivity />
+    </div>
     <Tabs value={tab} onChange={(_, value) => setFilter("category", value)} variant="scrollable" scrollButtons="auto" aria-label="Audit categories">
       {tabs.map(([value, label]) => <Tab key={value} value={value} label={label} />)}
     </Tabs>

@@ -1,17 +1,23 @@
 ﻿import { useRef, useState } from "react";
+import { useEffect } from "react";
 import {
   Alert,
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Button,
   Checkbox,
   FormControlLabel,
   TextField,
 } from "@mui/material";
+import { ChevronDown } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import {
   useAction,
   useData,
   useWorkspace,
 } from "../../shared/hooks/useWorkspace";
-import { DataTable, Feedback, Panel } from "../../shared/ui/WorkspaceUi";
+import { DataTable, Feedback } from "../../shared/ui/WorkspaceUi";
 import { guidedSources, type Connection } from "./guidedSources";
 
 export function SourceAssets({
@@ -26,15 +32,27 @@ export function SourceAssets({
   composite?: boolean;
 }) {
   const { id } = useWorkspace();
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
+  const [deselected, setDeselected] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(false);
   const [namespace, setNamespace] = useState(candidate.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "source");
   const previewed = useRef("");
-  const assets = useData(
-    ["source-assets", candidate.id, offset, search],
-    (signal) => guidedSources.assets(id, candidate.id, offset, search, signal),
-  );
+  const assets = useData(["source-assets", candidate.id, search], async (signal) => {
+    const all = [] as Awaited<ReturnType<typeof guidedSources.assets>>["items"];
+    let cursor = 0;
+    let total = 0;
+    do {
+      const result = await guidedSources.assets(id, candidate.id, cursor, search, signal);
+      all.push(...result.items);
+      total = result.total;
+      cursor += result.items.length;
+      if (!result.items.length) break;
+    } while (cursor < total);
+    return { items: all, total: all.length };
+  });
   const preview = useAction(
     (session) =>
       guidedSources.preview(session, candidate.id, previewed.current),
@@ -47,10 +65,31 @@ export function SourceAssets({
     (session) => guidedSources.cancel(session, candidate.id),
     { invalidate: false },
   );
-  const page = assets.data?.items ?? [];
+  const allAssets = assets.data?.items ?? [];
+  const page = allAssets.slice(offset, offset + 25);
+  useEffect(() => {
+    if (!allAssets.length) return;
+    setSelected((current) => [...new Set([...current, ...allAssets.map(({ id }) => id).filter((id) => !deselected.includes(id))])].slice(0, 200));
+  }, [allAssets, deselected]);
   const busy = preview.isPending || confirm.isPending || cancel.isPending;
+  const confirmAndContinue = () => confirm.mutate(undefined, {
+    onSuccess: () => {
+      changed();
+      navigate("/metadata");
+    },
+  });
   return (
-    <Panel title="Data discovery and selection">
+    <Accordion expanded={expanded} onChange={(_, value) => setExpanded(value)} disableGutters>
+      <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+        <strong>Data discovery and selection</strong>
+        <span className="muted ml-2">{selected.length} of {assets.data?.total ?? 0} assets selected</span>
+        <Button size="small" variant="contained" sx={{ ml: "auto", mr: 1 }}
+          disabled={!selected.length || busy || assets.isFetching}
+          onClick={(event) => { event.stopPropagation(); confirmAndContinue(); }}>
+          Next
+        </Button>
+      </AccordionSummary>
+      <AccordionDetails>
       <div className="form-stack">
         <TextField
           label="Source namespace"
@@ -77,6 +116,7 @@ export function SourceAssets({
                 checked={page.every(({ id }) => selected.includes(id))}
                 onChange={(_, checked) => {
                   const ids = page.map(({ id }) => id);
+                  setDeselected((current) => checked ? current.filter((id) => !ids.includes(id)) : [...new Set([...current, ...ids])]);
                   setSelected((current) =>
                     checked
                       ? [...new Set([...current, ...ids])].slice(0, 200)
@@ -98,13 +138,14 @@ export function SourceAssets({
                     busy ||
                     (selected.length >= 200 && !selected.includes(asset.id))
                   }
-                  onChange={(_, checked) =>
+                  onChange={(_, checked) => {
+                    setDeselected((current) => checked ? current.filter((id) => id !== asset.id) : [...new Set([...current, asset.id])]);
                     setSelected((current) =>
                       checked
                         ? [...current, asset.id]
                         : current.filter((id) => id !== asset.id),
-                    )
-                  }
+                    );
+                  }}
                 />
               }
             />
@@ -186,6 +227,7 @@ export function SourceAssets({
           error={confirm.error ?? cancel.error}
         />
       </div>
-    </Panel>
+      </AccordionDetails>
+    </Accordion>
   );
 }

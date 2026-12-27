@@ -104,10 +104,9 @@ export function LoginPage() {
           {/* <div className="kg-badge"><span className="kg-pulse-dot" /> Nitor Infotech &bull; LIVE</div> */}
           <div className="kg-brand">
             <div className="kg-logo-box"><Network size={28} strokeWidth={1.8} /></div>
-            <div><h2>{appName || 'Knowledge Graph Studio'}</h2><p>Semantic Intelligence &amp; Ontology Workspace</p></div>
+            <div><h2>{appName || 'Knowledge Graph Studio'}</h2></div>
           </div>
           <h1 className="kg-headline">Connect entities.<br /><span>Reason across context.</span></h1>
-          <p className="kg-description">Build, query, and visualize multi-dimensional knowledge graphs powering enterprise RAG pipelines and semantic discovery.</p>
         </section>
         <section className="kg-auth-card" aria-label="Sign in">
           <div className="kg-card-header"><h2>Sign in to Studio</h2><p>Enter your credentials to access your graph clusters</p></div>
