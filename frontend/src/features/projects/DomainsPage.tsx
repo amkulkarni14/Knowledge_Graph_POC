@@ -1,7 +1,8 @@
 import { useContext, useState } from "react";
 import {
-  Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField,
+  Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, TextField,
 } from "@mui/material";
+import { X } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -104,7 +105,22 @@ export default function DomainsPage() {
         maxWidth="md"
         aria-labelledby="create-domain-title"
       >
-        <DialogTitle id="create-domain-title">Create a domain</DialogTitle>
+        <DialogTitle
+          id="create-domain-title"
+          className="modal-header flex items-center justify-between"
+        >
+          Create a domain
+          <IconButton
+            aria-label="Close create domain dialog"
+            title="Close"
+            onClick={closeCreateDialog}
+            disabled={save.isPending}
+            sx={{ color: "inherit" }}
+            className="modal-close-popup-button"
+          >
+            <X size={18} />
+          </IconButton>
+        </DialogTitle>
         <DialogContent>
           <form
             id="create-domain-form"
@@ -123,7 +139,7 @@ export default function DomainsPage() {
           <Feedback pending={save.isPending} error={save.error} />
         </DialogContent>
         <DialogActions>
-          <Button disabled={save.isPending} onClick={closeCreateDialog}>
+          <Button disabled={save.isPending} onClick={closeCreateDialog} className="modal-cancel-button">
             Cancel
           </Button>
           <Button
@@ -131,6 +147,7 @@ export default function DomainsPage() {
             form="create-domain-form"
             variant="contained"
             disabled={!name.trim() || save.isPending}
+            className="modal-submit-button"
           >
             Save domain
           </Button>

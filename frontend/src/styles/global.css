@@ -209,6 +209,39 @@
     padding: 30px 34px 50px;
   }
 
+  .MuiDialogContent-root {
+    padding: 5%;
+  }
+
+  .MuiFormLabel-asterisk {
+    color: red;
+  }
+
+  .Mui-focused{
+    color : #6666cc;
+  }
+
+  .modal-header {
+    background: linear-gradient(45deg, #6666cc, #00fac2);
+    color: #fff;
+  }
+
+  .modal-close-popup-button {
+    float: right;
+  }
+
+  .modal-submit-button {
+    background: linear-gradient(45deg, #6666cc, #00fac2);
+    color: #fff;
+    border-radius: 0 !important;
+  }
+
+  .modal-cancel-button {
+    background: #000;
+    color: #fff;
+    border-radius: 0 !important;
+  }
+
   .page-heading {
     display: none;
     justify-content: space-between;
@@ -1110,11 +1143,11 @@
     border: 2px solid #00fac2;
   }
 
-  .workspace-overview .gap-4{
+  .workspace-overview .gap-4 {
     padding: 3% 0;
   }
 
-  .workspace-overview .divide-y li{
+  .workspace-overview .divide-y li {
     background: rgba(0, 250, 194, 0.2);
     padding: 5px;
     border-radius: 20px;

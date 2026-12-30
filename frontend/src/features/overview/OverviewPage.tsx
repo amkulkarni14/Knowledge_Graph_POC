@@ -4,6 +4,7 @@ import {
   Alert, Button, ButtonBase, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, LinearProgress, Menu, MenuItem, TextField, Tooltip
 } from "@mui/material";
+import { X } from "lucide-react";
 import { ArrowRight, Boxes, Database, Folder, MoreVertical, Network } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { sessionsApi, type WorkspaceDirectoryItem } from "../../api/sessionsApi";
@@ -145,7 +146,19 @@ export default function OverviewPage() {
       </Panel>
     </div>
     <Dialog open={isCreateOpen} onClose={() => { if (!create.isPending) setCreateOpen(false); }} fullWidth maxWidth="sm">
-      <DialogTitle>Create Workspace</DialogTitle>
+      <DialogTitle className="modal-header">Create Workspace
+        <IconButton
+          aria-label="Close create domain dialog"
+          title="Close"
+          onClick={() => setCreateOpen(false)}
+          disabled={create.isPending}
+          sx={{ color: "inherit" }}
+          className="modal-close-popup-button"
+        >
+          <X size={18} />
+        </IconButton>
+
+      </DialogTitle>
       <DialogContent>
         <form id="create-workspace-form" onSubmit={submit} className="flex flex-wrap items-start gap-3 pt-2">
           <TextField size="small" label="Workspace name" required value={name} fullWidth
@@ -155,9 +168,11 @@ export default function OverviewPage() {
         <Feedback pending={create.isPending} error={create.error} />
       </DialogContent>
       <DialogActions>
-        <Button disabled={create.isPending} onClick={() => setCreateOpen(false)}>Cancel</Button>
+        <Button disabled={create.isPending} onClick={() => setCreateOpen(false)} className="modal-cancel-button">
+          Cancel
+        </Button>
         <Button type="submit" form="create-workspace-form" variant="contained"
-          disabled={create.isPending || !name.trim() || name.trim().length > 200}>
+          disabled={create.isPending || !name.trim() || name.trim().length > 200} className="modal-submit-button">
           Create Workspace
         </Button>
       </DialogActions>

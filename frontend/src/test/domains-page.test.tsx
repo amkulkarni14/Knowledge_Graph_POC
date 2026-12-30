@@ -39,6 +39,11 @@ it("opens the create-domain popup from the Domains page header and saves the for
   await user.click(screen.getByRole("button", { name: "Create Domain" }));
 
   const dialog = await screen.findByRole("dialog", { name: "Create a domain" });
+  await user.click(screen.getByRole("button", { name: "Close create domain dialog" }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+  await user.click(screen.getByRole("button", { name: "Create Domain" }));
+  const reopenedDialog = await screen.findByRole("dialog", { name: "Create a domain" });
   await user.type(screen.getByRole("textbox", { name: "Domain name" }), domain.name);
   await user.type(screen.getByRole("textbox", { name: "Project name" }), domain.project);
   await user.type(
@@ -60,5 +65,5 @@ it("opens the create-domain popup from the Domains page header and saves the for
       later_list: [],
     }),
   );
-  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  await waitFor(() => expect(reopenedDialog).not.toBeInTheDocument());
 }, 20000);
