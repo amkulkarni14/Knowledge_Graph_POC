@@ -11,7 +11,7 @@ import { useGraphStore, useSessionStore } from "../../app/store";
 import { CreateWorkspaceContext } from "../../app/layout/CreateWorkspaceContext";
 import { useWorkflowStages } from "../../shared/hooks/useWorkflowStages";
 import { Feedback, PageHeader, Panel } from "../../shared/ui/WorkspaceUi";
-import { activateWorkspace, lastStage, progress, RecentActivity, workspaceDate, workspacePath, workspaceStatus } from "./workspacePresentation";
+import { activateWorkspace, lastStage, progress, workspaceDate, workspacePath, workspaceStatus } from "./workspacePresentation";
 
 export default function OverviewPage() {
   const client = useQueryClient();
@@ -143,7 +143,6 @@ export default function OverviewPage() {
           })}
         </ul>
       </Panel>
-      <RecentActivity />
     </div>
     <Dialog open={isCreateOpen} onClose={() => { if (!create.isPending) setCreateOpen(false); }} fullWidth maxWidth="sm">
       <DialogTitle>Create Workspace</DialogTitle>

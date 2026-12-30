@@ -34,6 +34,7 @@ it("requires the exact name, supports cancel, and refreshes Home after deletion"
   render(<QueryClientProvider client={client}>
     <MemoryRouter><OverviewPage /></MemoryRouter>
   </QueryClientProvider>);
+  expect(screen.queryByText("Recent Activity")).toBeNull();
 
   async function openDelete() {
     await user.click(await screen.findByRole("button", { name: "Actions for Sales Workspace" }));

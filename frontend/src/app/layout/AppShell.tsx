@@ -43,6 +43,7 @@ import { StageContinuation } from "./StageContinuation";
 import { StageHelp } from "./StageHelp";
 import { StageStepper } from "./StageStepper";
 import { CreateWorkspaceContext } from "./CreateWorkspaceContext";
+import { CreateDomainContext } from "./CreateDomainContext";
 import { publishedGraphViews } from "../../constants/publishedGraphViews";
 import { buildsApi } from "../../api/workflowApi";
 import type { BuildStep } from "../../types/common.types";
@@ -217,6 +218,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     (location.pathname === "/explorer" ? graphView === "path" ? 18 : graphView === "metrics" ? 19 : 17 : undefined);
   const [reset, setReset] = useState(false);
   const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
+  const [createDomainOpen, setCreateDomainOpen] = useState(false);
   const authUser = useAuthStore((s) => s.user?.username);
   async function signOut() {
     try {
@@ -449,7 +451,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             {location.pathname === "/" && <Button className="create-workspace-button" size="small" variant="contained" onClick={() => setCreateWorkspaceOpen(true)}>
               Create Workspace
             </Button>}
+            {location.pathname === "/domains" && <Button className="create-workspace-button" size="small" variant="contained" onClick={() => setCreateDomainOpen(true)}>
+              Create Domain
+            </Button>}
             {docs && <a className="icon-button" href={docs} target="_blank" rel="noreferrer" aria-label="API documentation" title="API documentation"><BookOpen size={16} /></a>}
+            <Link className="icon-button" to="/audit-log" aria-label="Recent Activity" title="Recent Activity">
+              <ClipboardList size={16} />
+            </Link>
             {workspacePage && <button
               className="icon-button"
               aria-label="Toggle activity log"
@@ -488,6 +496,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         <main id="main" className="main-content">
           <CreateWorkspaceContext.Provider value={{ open: createWorkspaceOpen, setOpen: setCreateWorkspaceOpen }}>
+          <CreateDomainContext.Provider value={{ open: createDomainOpen, setOpen: setCreateDomainOpen }}>
           {workspacePage && session.error && (
             <Alert
               severity="error"
@@ -507,6 +516,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
           {children}
           {id && session.data && <StageContinuation workspace={session.data} />}
+          </CreateDomainContext.Provider>
           </CreateWorkspaceContext.Provider>
         </main>
         {activity && workspacePage && (

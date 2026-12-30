@@ -87,6 +87,18 @@ it("places Audit Log after Published Graphs without an active workspace", () => 
   expect(auditLog).toHaveAttribute("aria-current", "page");
 });
 
+it("opens Recent Activity from the header icon", async () => {
+  useSessionStore.getState().setSession(null);
+  const user = userEvent.setup();
+  function Path() { return <output>{useLocation().pathname}</output>; }
+  render(<Wrapper path="/"><AppShell><Path /></AppShell></Wrapper>);
+
+  const recentActivity = screen.getByRole("link", { name: "Recent Activity" });
+  expect(recentActivity).toHaveAttribute("href", "/audit-log");
+  await user.click(recentActivity);
+  expect(screen.getByText("/audit-log")).toBeVisible();
+});
+
 it("keeps the header toggle and nested routes accessible in compact mode", async () => {
   useSessionStore.getState().setSession(workspace.id);
   const user = userEvent.setup();

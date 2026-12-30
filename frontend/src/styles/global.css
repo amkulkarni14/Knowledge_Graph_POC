@@ -963,12 +963,12 @@
 
   .topbar .icon-button {
     border-color: transparent;
-    color: #cbd5e1;
+    color: #000;
   }
 
   .topbar .icon-button:hover {
-    background: rgb(148 163 184 / 14%);
-    color: #f8fafc;
+    background: #363e4924;
+    color: #000;
   }
 
   .topbar .MuiButton-root {
